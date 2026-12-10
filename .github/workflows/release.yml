@@ -1,0 +1,54 @@
+# Build the packaged Windows app and attach it to a GitHub release.
+# Runs when a version tag is pushed:   git tag v0.3.0 && git push origin v0.3.0
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:          # or run it by hand from the Actions tab (no release, artifact only)
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Test
+        run: python -m pytest -q
+
+      - name: Build
+        run: python -m PyInstaller packaging/splitmold.spec --noconfirm
+
+      - name: Smoke test the packaged command line
+        run: dist/SplitMold/splitmold-cli.exe defaults
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          $name = "SplitMold-${{ github.ref_name }}-windows"
+          Compress-Archive -Path dist/SplitMold -DestinationPath "$name.zip"
+          "ZIP=$name.zip" >> $env:GITHUB_ENV
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SplitMold-windows
+          path: ${{ env.ZIP }}
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ZIP }}
+          generate_release_notes: true

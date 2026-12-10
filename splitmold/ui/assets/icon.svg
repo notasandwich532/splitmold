@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" version="1.1"
+     width="23.8125mm" height="23.8125mm" viewBox="0 0 23.8125 23.8125">
+  <!-- Setsquare export: 1 unit = 1 mm -->
+  <g id="layer2" inkscape:groupmode="layer" inkscape:label="flat_1b_section_dark">
+    <g id="layer2-fills" inkscape:label="Fills">
+      <path d="M19.8438,0 L3.9688,0 A3.9688,3.9688 0 0,0 0,3.9688 L0,19.8437 A3.9688,3.9688 0 0,0 3.9688,23.8125 L19.8438,23.8125 A3.9687,3.9687 0 0,0 23.8125,19.8437 L23.8125,3.9688 A3.9687,3.9687 0 0,0 19.8438,0 Z M18.7756,7.3843 L4.006,14.2723 A8.1484,8.1484 0 0,1 7.9468,3.4435 A8.1484,8.1484 0 0,1 18.7756,7.3843 Z M5.0114,16.4419 L19.781,9.5539 A8.1484,8.1484 0 0,1 15.8402,20.3827 A8.1484,8.1484 0 0,1 5.0114,16.4419 Z" fill="#2b2e34" fill-rule="evenodd" stroke="none"/>
+      <path d="M4.006,14.2723 L18.7756,7.3843 A8.1484,8.1484 0 0,0 7.9468,3.4435 A8.1484,8.1484 0 0,0 4.006,14.2723 Z" fill="#91b9e3" fill-rule="evenodd" stroke="none"/>
+      <path d="M19.781,9.5539 L5.0114,16.4419 A8.1484,8.1484 0 0,0 15.8402,20.3827 A8.1484,8.1484 0 0,0 19.781,9.5539 Z" fill="#f38804" fill-rule="evenodd" stroke="none"/>
+    </g>
+    <g id="layer2-sublayer2" inkscape:label="flat_1b_section_dark">
+      <line x1="1.5875" y1="16.7217" x2="22.225" y2="7.0908" fill="none" stroke="#ffffff" stroke-width="0.3175" stroke-linecap="butt" stroke-dasharray="2.54,0.9525,0.3175,0.9525"/>
+    </g>
+  </g>
+</svg>

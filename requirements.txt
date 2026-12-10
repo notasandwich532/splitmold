@@ -1,10 +1,23 @@
-# Main pipeline dependencies (Python 3.12+)
-# pip install -r requirements.txt
+# SplitMold - Python 3.11+ (tested on 3.13), Windows and Linux
+#   python -m venv .venv
+#   .venv\Scripts\pip install -r requirements.txt     (Windows)
+#   .venv/bin/pip install -r requirements.txt         (Linux)
 
+# pipeline
 trimesh
 numpy
 scipy
 scikit-image
 mapbox-earcut
 manifold3d
-tqdm
+open3d
+rtree
+shapely        # trimesh needs it for planar sections (recess detection, pins)
+
+# GUI
+dearpygui
+moderngl
+platformdirs
+
+# tests
+pytest

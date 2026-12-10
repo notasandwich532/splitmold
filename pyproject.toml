@@ -1,0 +1,18 @@
+[project]
+name = "splitmold"
+version = "0.2.0"
+description = "Turn organic meshes into sand-casting patterns"
+requires-python = ">=3.11"
+
+[project.scripts]
+splitmold = "splitmold.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["splitmold*"]
+
+[tool.setuptools.package-data]
+splitmold = ["config/defaults.toml", "ui/assets/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"

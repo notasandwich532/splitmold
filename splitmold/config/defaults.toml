@@ -1,0 +1,84 @@
+# -------------------------------------------------------
+# SplitMold - default settings
+#
+# This file ships with the program and is read-only.
+# Overrides are layered on top, in order:
+#   1. your user defaults  (<user config dir>/splitmold/settings.toml)
+#   2. a settings file passed on the command line, or the project file (GUI)
+# Every key here is described in splitmold/config/schema.py.
+# -------------------------------------------------------
+
+[mesh]
+input_file  = ""            # STL/OBJ/3MF to process
+output_file = "output.stl"  # final mesh (split: <stem>_top / <stem>_bottom)
+
+[voxel]
+voxel_size         = 0.1   # mm per voxel
+draft_angle_deg    = 6.0   # draft on outer walls
+smooth_sigma_xy    = 1.5   # gaussian smoothing before marching cubes (voxels)
+smooth_sigma_z     = 0.3
+extra_floor_layers = 10    # layers of grid below the part's base (plinth depth when not cut)
+cut_at_floor       = true  # cut the pattern flat at the part's base (false: keep a plinth)
+
+[tiling]
+tile_size      = 15.0  # XY tile size in mm
+max_workers    = 0     # parallel worker processes; 0 = one per CPU thread (found at startup)
+overlap_safety = 1.25  # overlap = draft growth x this
+
+[preview]                # "Generate preview": a quick coarse run, written to <stem>_preview
+voxel_size = 0.3         # mm per voxel for previews
+tile_size  = 45.0        # mm; 3x the default tile at 3x the voxel = same voxels per tile
+
+[reduce]
+enabled    = true
+passes     = 1
+dist_tol   = 0.0001
+batch_size = 256
+
+[combine]
+method                 = "partition"  # "partition" (fast, no booleans) | "boolean" (old)
+batch_size             = 16
+
+[reconstruct]
+enabled             = true
+auto_resolution     = true      # pick depth + points from the voxel size and part size
+cell_voxels         = 1.5       # auto: finest Poisson cell, in voxels (1 = all voxel detail, ~2x the faces)
+points_per_cell     = 2.0       # auto: sample points per finest cell of surface
+max_points          = 60000000  # auto: safety cap
+point_count         = 1000000   # used when auto_resolution = false
+sampler             = "uniform"   # "uniform" (fast) | "poisson_disk" (evenly spaced, ~100x slower)
+poisson_depth       = 10
+density_trim        = 0.0
+fa_laplacian_angle  = 45.0
+fa_laplacian_iters  = 30
+boundary_lap_iters  = 5
+pin_bottom_z_thresh = 0.5
+
+[recess]                 # irregular parting line (shown under that name in the app)
+enabled         = false
+draft_angle_deg = 3.0    # reverse draft on recess walls
+min_wall        = 1.0    # warn when material around a recess gets thinner (mm)
+flood_angle_deg = 30.0   # selection: faces within this of straight down are flooded
+
+[split]
+enabled       = false
+match_outline = false  # add a low drafted flange where one half's base falls short of the other's by a thin strip (off: those stay a small ledge, which molds fine)
+match_height  = 1.0    # mm, height of that flange
+match_max_width = 0.0  # mm, widest ledge the flange closes (0 = auto: tallest half x tan(draft))
+max_aspect    = 2.0    # parting plane search: part at most this x as tall as it is wide
+search_tolerance = 0.5 # parting plane search: % of part volume counted as "equally good"
+
+[pins]
+enabled     = true
+type        = "blind_hole"
+count       = 2
+diameter    = 6.0
+depth       = 8.0
+clearance   = 0.2
+chamfer     = 0.5
+edge_margin = 3.0
+
+[paths]
+work_dir           = ""     # empty = <output stem>_work next to the output
+rebuild_python     = ""     # empty = same Python as the app
+keep_intermediates = true
