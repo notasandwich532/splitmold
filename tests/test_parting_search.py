@@ -37,18 +37,28 @@ def t_shape():
          trimesh.creation.box([20, 20, 40])], engine="manifold")
 
 
+def _search(mesh):
+    """Results, the angle they must be within, and the fill allowed (fraction of the
+    volume). The OpenGL depth maps are exact. Without OpenGL 3.3 (e.g. on CI runners)
+    the search bins sampled surface points instead: coarser, and it overcounts the
+    columns along the outline (see the module docstring; test_cpu_fallback_agrees)."""
+    s = ps.PartingSearch(mesh)
+    res = s.run()
+    return (res, 2.0, 0.002) if s.gpu else (res, 4.0, 0.05)
+
+
 def test_box_lies_flat():
-    res = ps.PartingSearch(trimesh.creation.box([100, 60, 20])).run()
+    res, tol, fill = _search(trimesh.creation.box([100, 60, 20]))
     best = res[0]
-    assert _angle(best.normal, [0, 0, 1]) < 2.0
-    assert best.fill < 0.002 * 120000
+    assert _angle(best.normal, [0, 0, 1]) < tol
+    assert best.fill < fill * 120000
     assert abs(best.top_height - best.bottom_height) < 0.5      # split in the middle
 
 
 def test_t_shape_splits_through_its_plane(t_shape):
-    res = ps.PartingSearch(t_shape).run()
-    assert _angle(res[0].normal, [0, 1, 0]) < 2.0
-    assert res[0].fill < 0.002 * t_shape.volume
+    res, tol, fill = _search(t_shape)
+    assert _angle(res[0].normal, [0, 1, 0]) < tol
+    assert res[0].fill < fill * t_shape.volume
     for c in res[1:]:                                    # distinct options only
         assert _angle(c.normal, res[0].normal) > 19.0
 
