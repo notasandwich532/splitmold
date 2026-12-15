@@ -53,6 +53,7 @@ _REC_FIXED = _REC + (("reconstruct.auto_resolution", False),)
 _FLANGE = (("split.match_outline", True),)
 _RECESS = (("recess.enabled", True),)
 _PINS = (("pins.enabled", True),)
+_DIVOTS = (("holes.divots", True),)
 
 SECTIONS: tuple[Section, ...] = (
     Section("mesh", "Mesh", (
@@ -202,6 +203,14 @@ SECTIONS: tuple[Section, ...] = (
         F("pins.edge_margin", "Edge margin", float, 0.0, 50.0, 0.5, "mm",
           "Minimum material between a hole and the parting outline", show_if=_PINS),
     )),
+    Section("holes", "Holes to divots", (
+        F("holes.divots", "Divots", bool,
+          tooltip="Leave a rounded divot at each open end of a filled hole that faces the "
+                  "pull direction, to centre a drill in the casting. Off: the holes are "
+                  "only filled"),
+        F("holes.divot_depth", "Divot depth", float, 0.05, 0.5, 0.05, "x dia",
+          "Depth of a divot as a fraction of the hole's diameter. 0.5 = a half-sphere as "
+          "wide as the hole; less is a shallower dip of the same width", show_if=_DIVOTS),    )),
     Section("paths", "Files", (
         F("paths.work_dir", "Work folder", str, kind="dir",
           tooltip="Intermediate files. Empty = <output>_work next to the output"),

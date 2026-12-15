@@ -1,7 +1,8 @@
 """Dear PyGui widget showing the offscreen renderer, with slicer-style navigation.
 
 Mouse: right-drag orbit, middle-drag (or shift+right) pan, wheel zoom.
-Left button goes to the active tool; with no tool, left-drag also orbits.
+Left button goes to the active tool. With no tool, a left press first goes to the
+grabbers (things that can be dragged any time, such as pins); otherwise left-drag orbits.
 """
 from __future__ import annotations
 
@@ -27,6 +28,10 @@ class Viewport:
         self.renderer = Renderer(640, 480)
         self.camera = OrbitCamera()
         self.tool: ViewportTool | None = None
+        # Asked, in order, while no tool is active: grab(vp, x, y, mods) -> bool takes the
+        # press (then on_drag / on_release follow); hover(vp, x, y, mods) -> bool says
+        # whether something grabbable is under the mouse.
+        self.grabbers: list = []
         self.dirty = True
         self._drag: str | None = None     # "orbit" | "pan" | "tool" | "consumed"
         self._drag_tool = None            # the tool that started a "tool" drag
@@ -38,6 +43,7 @@ class Viewport:
         self._img = dpg.add_image(self._tex, parent=self.parent, width=16, height=16, pos=(0, 0))
         self._tex_size = (16, 16)
         self.mouse_px: tuple[float, float] | None = None
+        self.grab_hover = False           # a grabber has something under the mouse
         with dpg.handler_registry():
             dpg.add_mouse_wheel_handler(callback=self._on_wheel)
 
@@ -104,15 +110,28 @@ class Viewport:
                     # (e.g. "pick face"); the rest of the drag then belongs to nobody.
                     self._drag = "tool" if self.tool is tool else "consumed"
                     self._drag_tool = tool
+                elif tool is None and (g := self._grabber_at(x, y, mods)) is not None:
+                    self._drag = "grab"
+                    self._drag_tool = g
                 else:
                     self._drag = "orbit"
             elif self.tool is not None:
                 self.tool.on_hover(self, x, y, mods)
+            else:
+                self.grab_hover = any(g.hover(self, x, y, mods) for g in self.grabbers)
             self._last = (x, y)
             return
 
         dx, dy = x - self._last[0], y - self._last[1]
         self._last = (x, y)
+        if self._drag == "grab":
+            if L:
+                self._drag_tool.on_drag(self, x, y, mods)
+            else:
+                self._drag_tool.on_release(self, x, y, mods)
+                self._drag = None
+                self._drag_tool = None
+            return
         if self._drag in ("tool", "consumed"):
             tool = self._drag_tool if self._drag == "tool" else None
             if tool is not None and tool is not self.tool:
@@ -136,6 +155,15 @@ class Viewport:
             else:
                 self.camera.pan(dx, dy, self.renderer.h)
             self.dirty = True
+
+    def _grabber_at(self, x, y, mods):
+        for g in self.grabbers:
+            if g.grab(self, x, y, mods):
+                return g
+        return None
+
+    def dragging_grab(self) -> bool:
+        return self._drag == "grab"
 
     def _on_wheel(self, sender, delta) -> None:
         if self.hovered():

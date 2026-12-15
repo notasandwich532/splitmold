@@ -64,6 +64,13 @@ class PinSpec:
 
 
 @dataclass
+class HoleSpec:
+    """A hole to fill and leave divots in: its wall's face ids (like recesses, so it
+    stays on the same faces whatever the scale and orientation)."""
+    faces: list[int]
+
+
+@dataclass
 class Project:
     mesh_path: str = ""
     output_path: str = ""
@@ -72,7 +79,8 @@ class Project:
     plane_normal: list[float] | None = None
     recesses: list[RecessGroup] = field(default_factory=list)
     pins: list[PinSpec] = field(default_factory=list)
-    mesh_face_count: int = 0          # sanity check for recess face ids
+    holes: list[HoleSpec] = field(default_factory=list)   # holes to divots
+    mesh_face_count: int = 0          # sanity check for recess and hole face ids
     settings: dict = field(default_factory=dict)   # overrides vs. defaults+user
     # Mesh file units -> mm (see UNITS). None = not chosen yet: guessed on load.
     # The plane and pins are stored in scaled (mm) coordinates.
@@ -122,6 +130,7 @@ class Project:
                 d[k] = os.path.normpath(os.path.join(path.parent.absolute(), d[k]))
         d["recesses"] = [RecessGroup(**g) for g in d.get("recesses", [])]
         d["pins"] = [PinSpec(**p) for p in d.get("pins", [])]
+        d["holes"] = [HoleSpec(**h) for h in d.get("holes", [])]
         return cls(**d)
 
     def make_settings(self, base: Settings | None = None) -> Settings:

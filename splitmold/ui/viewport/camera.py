@@ -127,6 +127,13 @@ class OrbitCamera:
         d = p1 - p0
         return p0, d / np.linalg.norm(d)
 
+    def project(self, p, w: int, h: int) -> tuple[float, float] | None:
+        """Pixel (origin top-left) of world point p; None if it is behind the camera."""
+        c = self.view_proj() @ np.array([p[0], p[1], p[2], 1.0])
+        if c[3] <= 1e-9:
+            return None
+        return (c[0] / c[3] + 1) * 0.5 * w, (1 - c[1] / c[3]) * 0.5 * h
+
     def unproject(self, px: float, py: float, depth01: float, w: int, h: int) -> np.ndarray:
         ndc = np.array([2 * px / w - 1, 1 - 2 * py / h, depth01 * 2 - 1, 1.0])
         p = np.linalg.inv(self.view_proj()) @ ndc

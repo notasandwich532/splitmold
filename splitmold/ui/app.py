@@ -111,9 +111,10 @@ class App:
         from .tools.orient import OrientTool
         from .tools.recess import RecessTool
         from .tools.pins import PinsTool
+        from .tools.holes import HolesTool
         from .tools.detail import DetailTool
         self.tools = [ViewTool(self), OrientTool(self), RecessTool(self), PinsTool(self),
-                      DetailTool(self)]
+                      HolesTool(self), DetailTool(self)]
 
         # The frame is a fixed layout: only the inner panels (tabs, log) scroll. The outer
         # containers ignore the mouse wheel, so zooming the viewport can't nudge the UI.
@@ -157,6 +158,8 @@ class App:
                 dpg.add_text("", tag="status_hint", color=theme.TEXT_DIM)
 
         self.viewport = Viewport("vp_area")
+        # pins can be dragged whenever they're shown, not only with Edit pins
+        self.viewport.grabbers = [t for t in self.tools if isinstance(t, PinsTool)]
         self._build_view_overlay()
         dpg.set_primary_window("main", True)
         with dpg.handler_registry():
@@ -234,7 +237,8 @@ class App:
                             tool.build(prep)
                     with dpg.tab(label="  Settings  ", tag="tab_settings"):
                         build_settings_tab(dpg.last_container(), self.binder,
-                                           exclude_sections=("recess", "split", "pins"))
+                                           exclude_sections=("recess", "split", "pins",
+                                                             "holes"))
                         with dpg.group(horizontal=True):
                             dpg.add_button(label="Reset all", callback=self.binder.reset_all)
                             dpg.add_button(label="Save as my defaults",
@@ -388,10 +392,24 @@ class App:
         else:
             dpg.set_value("status_left", "Open a mesh to begin (File > Open mesh)")
         self._update_mass()
-        hint =(self.active_tool.hint if self.active_tool else "") or (
-            "Right-drag orbit  |  Middle-drag / Shift+right pan  |  Wheel zoom  |  F fit  |  "
-            "O ortho")
-        dpg.set_value("status_hint", hint)
+        dpg.set_value("status_hint", self._status_hint())
+
+    GRAB_HINT = "Left-drag: move the pin  |  Edit pins to add or delete pins"
+
+    def _status_hint(self) -> str:
+        if self.active_tool:
+            return self.active_tool.hint
+        vp = getattr(self, "viewport", None)
+        if vp is not None and (vp.grab_hover or vp.dragging_grab()):
+            return self.GRAB_HINT
+        return ("Right-drag orbit  |  Middle-drag / Shift+right pan  |  Wheel zoom  |  F fit  |  "
+                "O ortho")
+
+    def _update_grab_hint(self) -> None:
+        """The status bar says a pin can be dragged while the mouse is over one."""
+        hint = self._status_hint()
+        if hint != dpg.get_value("status_hint"):
+            dpg.set_value("status_hint", hint)
 
     def _update_mass(self) -> None:
         """Volume and casting weight of what is on screen: the part, or the finished
@@ -560,6 +578,18 @@ class App:
         if b is not None:
             self.viewport.fit(b)
 
+    def update_face_flags(self) -> None:
+        """Highlight faces on the input mesh: every tool with face_flags(flags) ORs its
+        own in (recess selections, holes to fill, ...)."""
+        if self.mesh is None:
+            return
+        flags = np.zeros(len(self.mesh.faces), dtype=np.uint8)
+        for t in self.tools:
+            if hasattr(t, "face_flags"):
+                t.face_flags(flags)
+        self.viewport.renderer.set_flags(INPUT, flags if flags.any() else None)
+        self.viewport.dirty = True
+
     def set_active_tool(self, tool) -> None:
         if self.active_tool is tool:
             return
@@ -607,8 +637,10 @@ class App:
         self._sync_units()
         self.project.mesh_path = str(Path(path).absolute())
         if self.project.mesh_face_count and self.project.mesh_face_count != len(m.faces):
-            self.log("WARNING: mesh face count differs from the project - recess selections cleared")
+            self.log("WARNING: mesh face count differs from the project - recess and hole "
+                     "selections cleared")
             self.project.recesses.clear()
+            self.project.holes.clear()
         self.project.mesh_face_count = len(m.faces)
         if not self.project.output_path:
             p = Path(path)
@@ -1179,7 +1211,7 @@ class App:
             self._guarded(keys.unstick)        # keys released inside a native dialog
             self._run_callbacks()
             for step in (self._update_splitter, self._poll_job, self.viewport.tick,
-                         self._tick_tools):
+                         self._update_grab_hint, self._tick_tools):
                 self._guarded(step)
             self._flush_log()
             dpg.render_dearpygui_frame()

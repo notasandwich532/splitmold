@@ -35,8 +35,9 @@ Every panel and setting, with what it does, is described in [docs/features.md](d
 - **Draft and undercut fill:** every wall is tapered to the draft angle, and anything that would trap the sand (an undercut) is filled in, so the pattern pulls straight out.
 - **One-piece patterns,** flat on the plate, cut at the part's base or standing on a drafted plinth.
 - **Split patterns:** cut along a parting plane at any angle. Each half is drafted away from the plane and lies with its parting face on the plate, ready to print.
-- **Locating pins:** blind holes in both halves at matching positions, for dowel pins. They're auto-placed on the parting face, or placed and dragged by hand, with warnings when one is too close to the edge or would break through a thin half.
+- **Locating pins:** blind holes in both halves at matching positions, for dowel pins. They're auto-placed on the parting face, or placed by hand, and can be dragged around at any time, with warnings when one is too close to the edge or would break through a thin half.
 - **Irregular parting line:** keep chosen underside recesses open on a one-piece pattern, so the sand forms green-sand cores there instead of the pattern filling them. Their walls get reverse draft, at their own angle.
+- **Holes to divots:** click a round hole too small to cast and it's filled in, with a rounded divot at each open end to centre a drill in the casting.
 - **Matching parting outlines** (optional): a low drafted flange closes the thin sliver where one half's parting face falls short of the other's.
 
 ### Preparing a part

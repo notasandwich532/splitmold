@@ -78,6 +78,9 @@ clearance   = 0.2
 chamfer     = 0.5
 edge_margin = 3.0
 
+[holes]                  # holes to divots (the holes are picked in the app)
+divots      = true       # a rounded divot at each open end that faces the pull direction
+divot_depth = 0.25       # divot depth as a fraction of the hole's diameter (0.5 = half-sphere)
 [paths]
 work_dir           = ""     # empty = <output stem>_work next to the output
 rebuild_python     = ""     # empty = same Python as the app

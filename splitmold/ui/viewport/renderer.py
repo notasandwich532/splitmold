@@ -15,6 +15,7 @@ import numpy as np
 FLAG_SELECTED = 1
 FLAG_CANDIDATE = 2
 FLAG_HOVER = 4
+FLAG_HOLE = 8          # a hole that will be filled (Holes to divots)
 FLAGS_W = 4096
 
 _MESH_VS = """
@@ -45,6 +46,7 @@ uniform usampler2D flags;
 uniform int use_flags;
 uniform vec3 sel_color;
 uniform vec3 cand_color;
+uniform vec3 hole_color;
 in vec3 v_world;
 out vec4 f_color;
 
@@ -72,6 +74,7 @@ void main() {
         uint fl = texelFetch(flags, ivec2(id % 4096, id / 4096), 0).r;
         if ((fl & 1u) != 0u) col = sel_color;
         else if ((fl & 2u) != 0u) col = mix(col, cand_color, 0.7);
+        if ((fl & 8u) != 0u) col = hole_color;
         if ((fl & 4u) != 0u) col = mix(col, vec3(1.0), 0.35);
     }
     if (!gl_FrontFacing) col *= 0.55;           // inside / bad winding: darker
@@ -155,6 +158,7 @@ class Renderer:
         self.heat_split = False
         self.sel_color = (0.20, 0.65, 1.0)
         self.cand_color = (0.70, 0.35, 0.95)
+        self.hole_color = (0.15, 0.85, 0.75)
         self._dummy_flags = self.ctx.texture((1, 1), 1, data=b"\0", dtype="u1")
         self._bg = self._make_bg()
         self.w = self.h = 0
@@ -274,6 +278,7 @@ class Renderer:
             p["heat_split"].value = int(self.heat_split)
             p["sel_color"].value = self.sel_color
             p["cand_color"].value = self.cand_color
+            p["hole_color"].value = self.hole_color
             use_flags = layer.flags is not None and layer.flags_tex is not None
             p["use_flags"].value = int(use_flags)
             (layer.flags_tex if use_flags else self._dummy_flags).use(0)

@@ -15,6 +15,7 @@ Every setting also has a tooltip in the app: hover over its name.
 - [Orientation and the parting plane](#orientation-and-the-parting-plane)
 - [Locating pins](#locating-pins)
 - [Irregular parting line](#irregular-parting-line)
+- [Holes to divots](#holes-to-divots)
 - [Detail preview](#detail-preview)
 - [Generating](#generating)
 - [Settings](#settings)
@@ -70,7 +71,7 @@ For a split pattern, steps 3 to 7 run once per half.
 
 | Part | What it's for |
 |---|---|
-| **Left panel, Prepare tab** | Everything that's specific to this part: pattern type, size, orientation, parting plane, pins, recesses. |
+| **Left panel, Prepare tab** | Everything that's specific to this part: pattern type, size, orientation, parting plane, pins, recesses, holes to divots. |
 | **Left panel, Settings tab** | Every pipeline setting. See [Settings](#settings). |
 | **Output and run buttons** | Where the pattern is saved, the progress bar, and **Preview**, **Generate pattern** and **Cancel**. |
 | **Viewport** | The part, the parting plane, pins and the result. Preset views (Iso, Top, Front, Right), Fit, and Perspective/Orthographic along the top. |
@@ -208,6 +209,7 @@ dowels (or printed pins) into one half, and the other half locates on them.
 | **Edge margin** | The least material allowed between a hole and the edge of the parting face. |
 | **Auto place** | Places the pins on the parting face, spread as far apart as possible and clear of the edge. |
 | **Edit pins** | Click the parting plane to add a pin, drag one to move it, ctrl+click to delete. Esc or **Done** to finish. |
+| *Dragging* | A pin can be dragged at any time, without **Edit pins**: press on it and drag. A drag anywhere else still turns the view. The status bar says when the mouse is over a pin. |
 | **Clear** | Removes all pins. |
 
 If no pins are placed, they're auto-placed when the pattern is generated.
@@ -250,6 +252,38 @@ candidates: **Accept all** to keep them, or **Dismiss**. Nothing is used until y
 
 Each recess is listed with its face count. Untick one to leave it out without losing it, click
 one to select it for adding to, or **x** to delete it. **Clear all recesses** removes them all.
+
+---
+
+## Holes to divots
+
+A small hole can't be cast: the sand that would form it is too thin to survive. Holes you
+pick here are filled in, and each open end that faces the pull direction gets a **divot**
+instead: a rounded dip that centres a drill, so the hole can be drilled in the casting.
+
+By default a divot is a rounded dip as wide as the hole and a quarter of its diameter
+deep. It's cut before the pattern's surface is rebuilt, so the smoothing softens its rim
+like every other edge. It opens toward the pull direction, so it comes out of the sand:
+on a sloping surface its uphill side gets the draft angle instead of an overhang. It
+never reaches wider than the hole, so a countersink or wall around the hole is left as
+it is.
+
+| Control | What it does |
+|---|---|
+| **Divots** | Leave a divot at each open end. Off: the holes are only filled. |
+| **Divot depth** | Depth as a fraction of the hole's diameter (default 0.25): 0.5 is a half-sphere, less is a shallower dip of the same width. || **Select holes** | Click the inside wall of a round hole to pick it; ctrl+click a picked hole to drop it. Esc or **Done selecting** to finish. |
+| **Clear all** | Drops every hole. |
+
+Picked holes are drawn in teal, with a ring at each open end: teal where a divot will go,
+grey where it can't. An end gets no divot when it faces more than 60° away from the pull
+direction (for a split pattern, from its own half's pull direction), such as the far end of
+a hole through a one-piece pattern, or a hole in a side wall. Each hole is listed with its
+diameter, whether it goes through or is blind, and how many divots it gets; the log says
+the same when the pattern is generated.
+
+Only round holes can be picked: a click on anything else (a flat face, a groove, a peg)
+says why in the log. Works for holes at any angle, blind or through, in CAD-style and
+sculpted meshes alike.
 
 ---
 
@@ -361,8 +395,8 @@ Settings are layered, each layer overriding the one before:
 | Rebuild Python | empty | A different Python to run the rebuild step in, if Open3D needs one. Empty: the app's own. Only for running from source. |
 | Keep intermediates | on | Keep the work folder after a run. Off deletes it. |
 
-The pattern type, irregular parting line, split and pin settings are on the Prepare tab, next to
-the tools that use them.
+The pattern type, irregular parting line, split, pin and divot settings are on the Prepare
+tab, next to the tools that use them.
 
 ---
 
@@ -388,7 +422,7 @@ If a run runs out of memory, lower **Parallel workers** or **Tile size**.
 ### Projects
 
 A project (`.splitmold`) saves the mesh's path, its units and scale, the orientation and
-parting plane, the recesses, the pins, and every setting you've changed. It doesn't contain the
+parting plane, the recesses, the pins, the holes to fill, and every setting you've changed. It doesn't contain the
 mesh itself, so keep the mesh where it is.
 
 When a project is saved in a new folder, the output moves next to it. Projects from the app's
@@ -425,7 +459,8 @@ Intermediate files go in `<name>_work/` next to the output (or the *Work folder*
 | Wheel | Zoom |
 | `F` (mouse over the viewport) | Zoom to fit |
 | `O` (mouse over the viewport) | Perspective / orthographic |
-| Left button | The active tool (picking a face, selecting recesses, editing pins, selecting a detail area) |
+| Left button | The active tool (picking a face, selecting recesses or holes, editing pins, selecting a detail area) |
+| Left-drag on a pin | Move the pin (with no tool active) |
 | `Esc` | Leave the active tool |
 | `Ctrl+O` | Open mesh |
 | `Ctrl+S` | Save project |

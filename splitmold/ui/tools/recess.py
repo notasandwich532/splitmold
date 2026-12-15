@@ -257,19 +257,18 @@ class RecessTool(Tool):
 
     # ------------------------------------------------------------------ display
     def update_flags(self):
-        app = self.app
-        if app.mesh is None:
-            return
-        flags = np.zeros(len(app.mesh.faces), dtype=np.uint8)
+        self.app.update_face_flags()
+
+    def face_flags(self, flags: np.ndarray) -> None:
+        n = len(flags)
         for c in self.candidates:
-            flags[c] |= FLAG_CANDIDATE
+            flags[c[c < n]] |= FLAG_CANDIDATE
         for g in self.groups:
             if g.enabled and g.faces:
-                flags[np.asarray(g.faces)] |= FLAG_SELECTED
+                f = np.asarray(g.faces)
+                flags[f[f < n]] |= FLAG_SELECTED
         if len(self.hover):
-            flags[self.hover] |= FLAG_HOVER
-        app.viewport.renderer.set_flags(INPUT, flags if flags.any() else None)
-        app.viewport.dirty = True
+            flags[self.hover[self.hover < n]] |= FLAG_HOVER
 
     # ------------------------------------------------------------------ hooks
     def on_mesh_loaded(self):

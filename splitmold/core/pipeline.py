@@ -180,10 +180,13 @@ class Pipeline:
                      f"y {region[2]}..{region[3]} ({ts:g} mm cells) at "
                      f"{s['voxel.voxel_size']:g} mm voxels")
 
+        plugs = self._prepare_holes(mesh)
+
         if s["split.enabled"]:
-            outputs = self.run_split(mesh, work)
+            outputs = self.run_split(mesh, work, plugs)
         else:
-            part = Part("", mesh, work, job.output_path, float(mesh.bounds[0][2]),
+            body = trimesh.util.concatenate([mesh] + plugs) if plugs else mesh
+            part = Part("", body, work, job.output_path, float(mesh.bounds[0][2]),
                         s["voxel.cut_at_floor"], cells=region)
             part.recess_void = self._make_recess_void(mesh, work)
             self._phase(0.0, 1.0, SINGLE_STAGES)
@@ -201,7 +204,9 @@ class Pipeline:
         return outputs
 
     # -- split -------------------------------------------------------------
-    def run_split(self, mesh: trimesh.Trimesh, work: Path) -> list[Path]:
+    def run_split(self, mesh: trimesh.Trimesh, work: Path,
+                  plugs: list[trimesh.Trimesh] | None = None) -> list[Path]:
+        from .orient import flip_x
         from .split import split_at_z0
         s = self.s
         out = self.job.output_path
@@ -210,6 +215,20 @@ class Pipeline:
             top, bottom = split_at_z0(mesh, log=self.log)
         except ValueError as e:
             raise PipelineError(str(e))
+        if plugs:
+            # hole plugs: cut at the parting plane like the part, each piece to its half
+            # (the halves' voxelizer only looks at each column's top surface, so
+            # overlapping the half's own mesh is fine)
+            tops, bottoms = [top], [bottom]
+            for plug in plugs:
+                for sign, dest in ((1.0, tops), (-1.0, bottoms)):
+                    piece = plug.slice_plane([0, 0, 0], [0, 0, sign], cap=True)
+                    if piece is None or not len(piece.faces):
+                        continue
+                    if sign < 0:
+                        piece.apply_transform(flip_x())
+                    dest.append(piece)
+            top, bottom = trimesh.util.concatenate(tops), trimesh.util.concatenate(bottoms)
         self.log(f"  top half {np.round(top.extents, 2).tolist()} mm, "
                  f"bottom half {np.round(bottom.extents, 2).tolist()} mm")
         region = self.region()
@@ -296,6 +315,68 @@ class Pipeline:
                 h.save(path)
                 out[p.name] = path
         return out
+
+    # -- holes to divots ----------------------------------------------------
+    def _prepare_holes(self, mesh: trimesh.Trimesh) -> list[trimesh.Trimesh]:
+        """Plugs for the selected holes (in the oriented frame), and the divots to cut
+        later: self.divots = [(half, Mouth)], half "" for a one-piece pattern."""
+        from .holes import MAX_TILT_DEG, hole_ends
+        s = self.s
+        self.divots = []
+        groups = self.job.extras.get("holes") or []
+        if not groups:
+            return []
+        self.log(f"\n== HOLES ==")
+        split = s["split.enabled"]
+        seal = 0.5 * s["voxel.voxel_size"]
+        plugs = []
+        for i, faces in enumerate(groups, 1):
+            faces = np.asarray(faces, dtype=np.int64)
+            faces = faces[(faces >= 0) & (faces < len(mesh.faces))]
+            try:
+                hole, plug, mouths = hole_ends(mesh, faces, seal=seal)
+            except Exception as e:
+                self.log(f"WARNING: hole {i} skipped: {e}")
+                continue
+            plugs.append(plug)
+            kind = {2: "through", 1: "blind"}.get(len(mouths), "closed")
+            notes = []
+            for q in mouths:
+                half = ("top" if q.point[2] >= 0 else "bottom") if split else ""
+                up = (0.0, 0.0, -1.0) if half == "bottom" else (0.0, 0.0, 1.0)
+                tilt = q.tilt(up)
+                if tilt > MAX_TILT_DEG:
+                    notes.append(f"the end at ({q.point[0]:.1f}, {q.point[1]:.1f}, "
+                                 f"{q.point[2]:.1f}) faces {tilt:.0f} deg from the pull "
+                                 f"direction - filled, no divot")
+                elif s["holes.divots"]:
+                    self.divots.append((half, q))
+            n_div = sum(1 for _, q in self.divots if any(q is m for m in mouths))
+            self.log(f"  hole {i}: {hole.diameter:.2f} mm across, {hole.length:.1f} mm long "
+                     f"({kind}) - filled" + (f", {n_div} divot(s)" if n_div else ""))
+            for n in notes:
+                self.log(f"    {n}")
+        return plugs
+
+    def _cut_divots_into(self, path: Path, half: str) -> bool:
+        """Cut this half's divots (half "" = a one-piece pattern) into the mesh saved at
+        `path`. False if there were some but the mesh couldn't be cut."""
+        from .holes import Mouth, apply_divots
+        from .orient import flip_x
+        s = self.s
+        mouths = [q for h, q in getattr(self, "divots", []) if h == half]
+        if not mouths:
+            return True
+        if half == "bottom":                # into the bottom half's own (turned-over) frame
+            F = flip_x()[:3, :3]
+            mouths = [Mouth(F @ q.point, F @ q.out, q.radius) for q in mouths]
+        m = trimesh.load(path, force="mesh")
+        out = apply_divots(m, mouths, s["holes.divot_depth"], s["voxel.draft_angle_deg"],
+                           label=half, log=self.log)
+        if out is None:
+            return False
+        out.export(path)
+        return True
 
     # -- recesses ----------------------------------------------------------
     def _make_recess_void(self, mesh: trimesh.Trimesh, work: Path) -> Path | None:
@@ -508,6 +589,8 @@ class Pipeline:
         r = self.runner.run(cmd)
         if r.returncode != 0 or not combined.exists():
             raise PipelineError(f"combine failed:\n{r.tail}")
+        # divots go in now, sharp: the rebuild's smoothing rounds their rims
+        late_divots = not self._cut_divots_into(combined, p.name if split else "")
 
         self._enter("rebuild", p)
         p.out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -521,6 +604,10 @@ class Pipeline:
             shutil.copyfile(combined, p.out_path)
         self._report(1.0)
 
+        if late_divots:
+            # the combined mesh couldn't be cut: cut the rebuilt one instead (sharp rims)
+            self.log("  cutting the divots into the rebuilt pattern instead")
+            self._cut_divots_into(p.out_path, p.name if split else "")
         if split:
             self._enter("pins", p)
             self._finish_half(p)

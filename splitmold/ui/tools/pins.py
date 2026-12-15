@@ -149,6 +149,45 @@ class PinsTool(Tool):
         self.refresh()
         return True
 
+    # -- grabber: pins can be dragged any time they are shown, without Edit pins -------
+    def _visible(self) -> bool:
+        app = self.app
+        return (app.mesh is not None and app.settings["split.enabled"]
+                and app.settings["pins.enabled"] and bool(self.pins)
+                and (app.view_mode == "input" or not app.results))
+
+    def pin_at(self, vp, x, y) -> int:
+        """Index of the pin drawn under pixel (x, y), or -1. Measured on screen, so a pin
+        can be picked wherever it shows, whatever the angle of the view."""
+        if not self._visible():
+            return -1
+        f = self.feature()
+        rad = f.footprint_radius if f else 2.0
+        w, h = vp.renderer.w, vp.renderer.h
+        best, best_d = -1, float("inf")
+        for i, p in enumerate(self.pins):
+            c = vp.camera.project((p.x, p.y, 0.0), w, h)
+            if c is None:
+                continue
+            # the circle's size on screen: the farthest of four points on its rim
+            rim = [vp.camera.project((p.x + dx, p.y + dy, 0.0), w, h)
+                   for dx, dy in ((rad, 0), (-rad, 0), (0, rad), (0, -rad))]
+            r_px = max([np.hypot(q[0] - c[0], q[1] - c[1]) for q in rim if q] or [0.0])
+            d = float(np.hypot(x - c[0], y - c[1]))
+            if d <= max(r_px, 10.0) and d < best_d:
+                best, best_d = i, d
+        return best
+
+    def grab(self, vp, x, y, mods) -> bool:
+        i = self.pin_at(vp, x, y)
+        if i < 0:
+            return False
+        self._drag = i
+        return True
+
+    def hover(self, vp, x, y, mods) -> bool:
+        return self.pin_at(vp, x, y) >= 0
+
     def on_drag(self, vp, x, y, mods):
         if self._drag < 0:
             return
