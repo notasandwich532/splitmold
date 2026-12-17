@@ -188,7 +188,7 @@ class Pipeline:
             body = trimesh.util.concatenate([mesh] + plugs) if plugs else mesh
             part = Part("", body, work, job.output_path, float(mesh.bounds[0][2]),
                         s["voxel.cut_at_floor"], cells=region)
-            part.recess_void = self._make_recess_void(mesh, work)
+            part.recess_void = self._make_recess_void(mesh, work, plugs)
             self._phase(0.0, 1.0, SINGLE_STAGES)
             self._tile(part, required=True)
             self._draft([part], "all")
@@ -323,6 +323,7 @@ class Pipeline:
         from .holes import MAX_TILT_DEG, hole_ends
         s = self.s
         self.divots = []
+        self.hole_mouths = []               # every open end, divot or not
         groups = self.job.extras.get("holes") or []
         if not groups:
             return []
@@ -339,6 +340,7 @@ class Pipeline:
                 self.log(f"WARNING: hole {i} skipped: {e}")
                 continue
             plugs.append(plug)
+            self.hole_mouths.extend(mouths)
             kind = {2: "through", 1: "blind"}.get(len(mouths), "closed")
             notes = []
             for q in mouths:
@@ -379,7 +381,8 @@ class Pipeline:
         return True
 
     # -- recesses ----------------------------------------------------------
-    def _make_recess_void(self, mesh: trimesh.Trimesh, work: Path) -> Path | None:
+    def _make_recess_void(self, mesh: trimesh.Trimesh, work: Path,
+                          plugs: list[trimesh.Trimesh] | None = None) -> Path | None:
         s = self.s
         faces = self.job.extras.get("recess_faces")
         if not s["recess.enabled"] or faces is None or len(faces) == 0:
@@ -390,7 +393,8 @@ class Pipeline:
         self.log(f"Irregular parting line: keeping recesses with {len(faces)} ceiling faces, "
                  f"reverse draft {s['recess.draft_angle_deg']} deg")
         vg, wall = compute_void(mesh, faces, s["voxel.voxel_size"], s["voxel.draft_angle_deg"],
-                                s["recess.draft_angle_deg"], s["recess.min_wall"], log=self.log)
+                                s["recess.draft_angle_deg"], s["recess.min_wall"], log=self.log,
+                                plugs=plugs, mouths=getattr(self, "hole_mouths", None))
         if vg is None:
             return None
         limit = s["recess.min_wall"]

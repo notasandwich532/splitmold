@@ -91,15 +91,19 @@ def reverse_draft(void: np.ndarray, draft_angle_deg: float) -> np.ndarray:
 
 
 def min_wall_thickness(solid: np.ndarray, void: np.ndarray, pitch: float,
-                       border: int = 0, untrusted: np.ndarray | None = None) -> float:
+                       border: int = 0, untrusted: np.ndarray | None = None,
+                       skip: np.ndarray | None = None, z_from: int = 0) -> float:
     """Smallest XY distance (mm) from the drafted void to the outside of `solid`.
 
     `solid` is the drafted solid *before* the void is removed. Returns inf if no void.
     0 means the void breaks through the outer wall. `border` voxels at the XY edge of
     the grid, and `untrusted` XY cells (artificial cuts), count as solid, not outside.
+    The void's edges in `skip` XY cells (open to the side on purpose) aren't measured,
+    nor layers below `z_from` (under the floor, cut off anyway).
     """
     best = np.inf
     zs = np.flatnonzero(void.any(axis=(0, 1)))
+    zs = zs[zs >= z_from]
     for z in zs:
         layer_solid = solid[:, :, z].copy()
         v = void[:, :, z]
@@ -112,6 +116,8 @@ def min_wall_thickness(solid: np.ndarray, void: np.ndarray, pitch: float,
             layer_solid |= untrusted
         d = ndimage.distance_transform_edt(layer_solid | v)
         edge = v & ~ndimage.binary_erosion(v)
+        if skip is not None:
+            edge &= ~skip
         if edge.any():
             best = min(best, float(d[edge].min()) - 1.0)
     return max(best, 0.0) * pitch if np.isfinite(best) else np.inf
@@ -165,23 +171,114 @@ class VoidGrid:
         return out
 
 
+def add_plugs(volume: np.ndarray, origin: np.ndarray, pitch: float, z_off: float,
+              plugs) -> None:
+    """Make the voxels inside each hole plug (a convex solid, mesh coordinates) solid."""
+    for plug in plugs or []:
+        lo = np.floor((plug.bounds[0] + [0, 0, z_off] - origin) / pitch).astype(int)
+        hi = np.ceil((plug.bounds[1] + [0, 0, z_off] - origin) / pitch).astype(int) + 1
+        lo = np.clip(lo, 0, volume.shape)
+        hi = np.clip(hi, 0, volume.shape)
+        if np.any(hi <= lo):
+            continue
+        from scipy.spatial import ConvexHull
+        eq = ConvexHull(plug.vertices).equations      # n . x + c <= 0 inside
+        axes = [origin[k] + np.arange(lo[k], hi[k]) * pitch for k in range(3)]
+        g = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
+        g[:, 2] -= z_off
+        inside = np.empty(len(g), dtype=bool)
+        step = max(1, 4_000_000 // max(len(eq), 1))
+        for a in range(0, len(g), step):
+            inside[a:a + step] = (g[a:a + step] @ eq[:, :3].T + eq[:, 3] <= 1e-9).all(axis=1)
+        sub = volume[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]
+        sub |= inside.reshape(sub.shape)
+
+
+def add_hole_discs(mask: RecessMask, mouths, floor_z: float) -> int:
+    """Extend the recess mask over filled holes that open down into a recess (a hole
+    through an overhang): the space below their plugs stays open like the rest of the
+    recess, instead of being filled down to the floor. Returns how many were added."""
+    n = 0
+    if not mask.mask.any():
+        return n
+    ii, jj = np.meshgrid(np.arange(mask.mask.shape[0]), np.arange(mask.mask.shape[1]),
+                         indexing="ij")
+    cx = mask.origin[0] + ii * mask.pitch
+    cy = mask.origin[1] + jj * mask.pitch
+    for q in mouths or []:
+        if q.out[2] > -0.5 or q.point[2] <= floor_z + mask.pitch:
+            continue                                # not facing down, or on the floor
+        d = np.hypot(cx - q.point[0], cy - q.point[1])
+        ring = (d > q.radius + 1.5 * mask.pitch) & (d < q.radius + 4.0 * mask.pitch)
+        if ring.any() and mask.mask[ring].mean() >= 0.5:
+            mask.mask |= d <= q.radius + 1.5 * mask.pitch
+            n += 1
+    return n
+
+
+def stepped_parting(volume: np.ndarray, void: np.ndarray, reach: int,
+                    k_floor: int = 0) -> np.ndarray:
+    """The rest of the space below an irregular parting line.
+
+    Under a kept recess the parting line steps up to the recess's ceiling. Where the
+    recess is open to the side (an overhang), the parting surface carries on at that
+    height over the empty space around it: everything below it there is sand of the
+    other half. Without this, the outer walls above the overhang are drafted all the way
+    down to the floor and leave a lip hanging around the overhang.
+
+    Returns the voxels of empty columns within `reach` cells of the recess that lie
+    below the nearest recess column's ceiling (only columns with no part below that).
+    `k_floor` is the floor's layer: a column is part of the recess only where it's open
+    above the floor (below it the void runs on under everything)."""
+    cols = void[:, :, k_floor:].any(axis=2)
+    ext = np.zeros_like(void)
+    if not cols.any() or reach <= 0:
+        return ext
+    nz = volume.shape[2]
+    solid_any = volume.any(axis=2)
+    first = np.where(solid_any, np.argmax(volume, axis=2), nz)    # lowest solid layer
+    ceil = np.where(cols, first, 0)                                # recess ceilings
+    dist, (ni, nj) = ndimage.distance_transform_edt(~cols, return_indices=True)
+    P = ceil[ni, nj]
+    cand = (~cols) & (dist <= reach) & (first >= P) & (P > k_floor)
+    if not cand.any():
+        return ext
+    # only open space the recess actually opens onto: never across the part's walls
+    # (an enclosed pocket's outside isn't part of it)
+    lab, _ = ndimage.label(cand | cols)
+    linked = np.unique(lab[cols])
+    cand &= np.isin(lab, linked[linked > 0])
+    if not cand.any():
+        return ext
+    k = np.arange(nz)[None, None, :]
+    ext = cand[:, :, None] & (k < P[:, :, None])
+    return ext
+
+
 def compute_void(mesh: trimesh.Trimesh, face_ids: np.ndarray, pitch: float,
                  main_angle_deg: float, recess_angle_deg: float, min_wall: float = 1.0,
-                 log=print) -> tuple[VoidGrid | None, float]:
+                 log=print, plugs=None, mouths=None) -> tuple[VoidGrid | None, float]:
     """Voxelise just the region around the selected recesses and build the
-    reverse-drafted void. Returns (void grid in mesh coordinates, min wall in mm)."""
+    reverse-drafted void. `plugs` (hole fills, mesh coordinates) count as solid, and a
+    filled hole opening down into a recess (`mouths`) is kept open below like the
+    recess. Returns (void grid in mesh coordinates, min wall in mm)."""
     from .tiling import clip_to_box
     from .voxel_draft import apply_draft, fill_undercuts, voxelize
 
+    floor_z = float(mesh.bounds[0][2])
     mask = rasterize_faces_xy(mesh, face_ids, pitch)
     if not mask.mask.any():
         return None, np.inf
+    n_holes = add_hole_discs(mask, mouths, floor_z)
+    if n_holes:
+        log(f"  {n_holes} filled hole(s) open into a recess: kept open below the fill")
     height = float(mesh.extents[2])
     growth = height * np.tan(np.radians(recess_angle_deg))
     outer = height * np.tan(np.radians(main_angle_deg))
+    reach = int(np.ceil(outer / pitch)) + 3          # how far a draft skirt can stick out
     cells = np.argwhere(mask.mask)
-    lo = mask.origin + cells.min(axis=0) * pitch - growth - 2 * pitch
-    hi = mask.origin + cells.max(axis=0) * pitch + growth + 2 * pitch
+    lo = mask.origin + cells.min(axis=0) * pitch - growth - (reach + 2) * pitch
+    hi = mask.origin + cells.max(axis=0) * pitch + growth + (reach + 2) * pitch
     # Real geometry around the region: the outer `outer` mm of it are drafted without
     # their neighbours (unreliable), the rest is used to measure wall thickness.
     margin = outer + max(2 * min_wall, 2.0) + 4 * pitch
@@ -192,14 +289,17 @@ def compute_void(mesh: trimesh.Trimesh, face_ids: np.ndarray, pitch: float,
     # Lift so the region's floor matches the full mesh floor (as tiles do).
     z_off = float(mesh.bounds[0][2] - region.bounds[0][2])
     region.vertices[:, 2] += z_off
-    pad = 2
+    pad = reach + 3                                  # room for the stepped parting line
     volume, origin = voxelize(region, pitch, pad=pad, z_offset=z_off, extra_floor_layers=2)
+    add_plugs(volume, origin, pitch, z_off, plugs)
     mask2d = mask.sample(origin[:2], volume.shape[:2], pitch)
     void = recess_void(volume, mask2d)
     if not void.any():
         log("WARNING: selected recess faces have no open space below them - nothing to keep")
         return None, np.inf
-    void = reverse_draft(void, recess_angle_deg)
+    k_floor = int(np.ceil((floor_z - origin[2]) / pitch - 1e-6))   # first layer above it
+    ext = stepped_parting(volume, void, reach, k_floor)
+    void = reverse_draft(void | ext, recess_angle_deg)
 
     # Wall check against the normally drafted solid, away from the region's cut edges.
     solid = apply_draft(fill_undercuts(volume), main_angle_deg)
@@ -220,7 +320,15 @@ def compute_void(mesh: trimesh.Trimesh, face_ids: np.ndarray, pitch: float,
     if box_hi[1] < mhi[1]:
         bad_y |= ys > box_hi[1] - band
     untrusted = bad_x[:, None] | bad_y[None, :]
-    wall = min_wall_thickness(solid, void, pitch, untrusted=untrusted)
+    # where the parting line steps up over open space the recess is open to the side
+    # on purpose: its edges there aren't walls
+    # (widened by however far the reverse draft grows it)
+    skip = None
+    if ext.any():
+        grow = int(np.ceil(growth / pitch)) + 2
+        skip = ndimage.binary_dilation(ext.any(axis=2), iterations=grow)
+    wall = min_wall_thickness(solid, void, pitch, untrusted=untrusted, skip=skip,
+                              z_from=k_floor)
 
     origin = origin.copy()
     origin[2] -= z_off

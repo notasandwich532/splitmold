@@ -231,6 +231,12 @@ a green-sand core. The parting line then follows the edge of the recess instead 
 The recess walls get **reverse draft**: the recess widens toward its opening, so the sand core
 releases as the pattern lifts.
 
+A recess can also be open to the side: the underside of a lug or flange that stands off the
+plate. There the parting line steps up to the underside and carries on at that height around
+it, so the walls above are drafted down to the step, not on down to the plate, and no lip is
+left hanging around the open space. A [hole you fill](#holes-to-divots) that comes out
+through such an underside is filled down to it, and the space below stays open.
+
 | Setting | What it does |
 |---|---|
 | **Enabled** | Use the selected recesses. Turned on for you when you start selecting. |

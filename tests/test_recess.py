@@ -103,6 +103,69 @@ def test_global_void_matches_local(box):
     assert _void_width(g, origin, -0.6) >= bottom - PITCH
 
 
+def _shelf_part():
+    """A 20 x 20 x 10 block on the floor with a shelf sticking out of its +X side
+    (x 10..20, y -4..4) 2 mm off the floor, and a 3 mm hole down through the shelf."""
+    import manifold3d as m3d
+    from splitmold.core.split import _from_manifold
+    block = m3d.Manifold.cube((20, 20, 10)).translate((-10, -10, 0))
+    shelf = m3d.Manifold.cube((10.5, 8, 8)).translate((9.5, -4, 2))
+    hole = m3d.Manifold.cylinder(20, 1.5, 1.5, 48).translate((15, 0, -5))
+    m = _from_manifold(block + shelf - hole)
+    under = np.flatnonzero((m.face_normals[:, 2] < -0.99)
+                           & (np.abs(m.triangles_center[:, 2] - 2.0) < 1e-6))
+    return m, under
+
+
+def _shelf_solid(m, faces, main, plugs=None, mouths=None):
+    """The pattern's voxels as a one-piece run makes them: drafted solid (holes
+    plugged) minus the global recess void."""
+    vg, wall = recess.compute_void(m, faces, PITCH, main, 3.0, min_wall=1.0, log=lambda s: None,
+                                   plugs=plugs, mouths=mouths)
+    volume, origin = voxel_draft.voxelize(m, PITCH, pad=12, z_offset=0.0, extra_floor_layers=4)
+    recess.add_plugs(volume, origin, PITCH, 0.0, plugs)
+    draft = voxel_draft.apply_draft(voxel_draft.fill_undercuts(volume), main)
+    g = draft & ~vg.sample(origin, draft.shape, PITCH)
+
+    def at(x, y, z):
+        i = np.rint((np.array([x, y, z]) - origin) / PITCH).astype(int)
+        return bool(g[tuple(i)])
+    return at, wall
+
+
+def test_overhang_has_no_lip_below_it():
+    """The parting line steps up to the shelf's underside: the shelf's walls are
+    drafted down to it, not on down to the floor as a lip around the open space."""
+    m, under = _shelf_part()
+    at, wall = _shelf_solid(m, under, main=6.0)
+    skirt = lambda z: (10.0 - z) * math.tan(math.radians(6.0))      # noqa: E731
+    # beside the shelf's tip and sides, below its underside: open (no lip)
+    assert not at(20.0 + 0.5 * skirt(0.5), 0, 0.5)
+    assert not at(15.0, 4.0 + 0.5 * skirt(0.5), 1.0)
+    # above the underside the shelf's walls are drafted as usual
+    assert at(20.0 + 0.5 * skirt(4.0), 0, 4.0)
+    # under the shelf it's open, and the block's own walls elsewhere keep their draft
+    assert not at(15.0, 2.5, 1.0)
+    assert at(-10.0 - 0.5 * skirt(0.5), 0, 0.5)
+    assert at(0, 10.0 + 0.5 * skirt(0.5), 0.5)
+    # open to the side on purpose: not reported as a wall breaking through
+    assert wall > 1.0
+
+
+def test_filled_hole_over_a_recess_stays_open_below():
+    from splitmold.core.holes import hole_ends
+    m, under = _shelf_part()
+    c = m.triangles_center
+    wall = np.flatnonzero((np.abs(np.hypot(c[:, 0] - 15, c[:, 1]) - 1.5) < 0.2)
+                          & (np.abs(m.face_normals[:, 2]) < 0.1))
+    hole, plug, mouths = hole_ends(m, wall, seal=0.5 * PITCH)
+    assert len(mouths) == 2
+    at, _ = _shelf_solid(m, under, main=3.0, plugs=[plug], mouths=mouths)
+    assert at(15.0, 0.0, 6.0)          # the hole is filled
+    assert not at(15.0, 0.0, 1.0)      # but not on down to the floor: open like the rest
+    assert not at(15.0, 0.0, 0.2)
+
+
 def test_thin_wall_detected():
     box = trimesh.creation.box([20, 20, 10])
     box.apply_translation([0, 0, 5])
