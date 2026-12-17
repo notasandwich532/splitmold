@@ -3,7 +3,9 @@
 A hole much narrower than it is deep can't be cast: the sand core that would form it is
 too thin to survive. Such a hole is filled in instead, and each open end that faces the
 pull direction gets a divot: a rounded dip (a spherical cap as wide as the hole, by
-default a quarter of its diameter deep) that centres a drill in the casting.
+default a quarter of its diameter deep) that centres a drill in the casting. With "both
+sides", an end in the pattern's underside (a one-piece base, a kept recess's ceiling)
+gets one too, opening downward (see divot_side).
 
 * select_hole: the faces of a round hole's wall, grown from one clicked face.
 * fit_hole: its axis, radius and length.
@@ -312,21 +314,61 @@ def divot_profile(radius: float, depth: float, draft_deg: float,
     return np.array(list(zip(x_arc, z_arc)) + [top, (0.0, height)])
 
 
-def divot_solid(point, radius: float, depth: float, draft_deg: float, segments: int = 48):
+def divot_solid(point, radius: float, depth: float, draft_deg: float, segments: int = 48,
+                down: bool = False):
     """The dip cut into a pattern (pull direction +Z) at `point`, as a manifold3d solid
-    (see divot_profile)."""
+    (see divot_profile). `down`: one in the pattern's underside (its flat base, or a
+    kept recess's ceiling), opening downward, into the other mold half's sand."""
     import manifold3d as m3d
     profile = divot_profile(radius, depth, draft_deg, segments)
     solid = m3d.Manifold.revolve(m3d.CrossSection([np.array(profile, dtype=float)]),
                                  segments)
+    if down:
+        solid = solid.mirror((0.0, 0.0, 1.0))
     p = np.asarray(point, dtype=float)
     return solid.translate((float(p[0]), float(p[1]), float(p[2])))
 
 
+def divot_side(q: Mouth, split: bool, floor_z: float, both_sides: bool = False,
+               cut_floor: bool = True, into_recess: bool = False, tol: float = 0.1
+               ) -> tuple[str, str | None, str]:
+    """Whether an open end gets a divot: (half, kind, why not).
+
+    half is "top" / "bottom" for a split pattern, "" for a one-piece one. kind is "up"
+    for an end facing the pull direction, "under" for one facing away from it that is
+    in the pattern's underside, where the other mold half's sand meets it (only with
+    `both_sides`): the flat base of a one-piece pattern, or the ceiling of a kept
+    recess (`into_recess`). None for no divot, with the reason."""
+    half = ("top" if q.point[2] >= 0 else "bottom") if split else ""
+    up = (0.0, 0.0, -1.0) if half == "bottom" else (0.0, 0.0, 1.0)
+    tilt = q.tilt(up)
+    if tilt <= MAX_TILT_DEG:
+        return half, "up", ""
+    if 180.0 - tilt > MAX_TILT_DEG:
+        return half, None, f"faces {tilt:.0f} deg from the pull direction - filled, no divot"
+    if split:
+        return half, None, (f"faces back into the {half} half (an undercut there) - "
+                            f"filled, no divot")
+    if abs(q.point[2] - floor_z) <= tol:
+        if not cut_floor:
+            return half, None, ("is in the base, which is buried in the plinth (Cut at "
+                                "floor is off) - filled, no divot")
+        where = "base"
+    elif into_recess:
+        where = "recess ceiling"
+    else:
+        return half, None, ("faces down into space the pattern fills in (not the base or a "
+                            "kept recess) - filled, no divot")
+    if not both_sides:
+        return half, None, (f"is in the {where}, facing away from the pull direction - "
+                            f"filled, no divot (Both sides puts one there)")
+    return half, "under", ""
+
+
 def apply_divots(mesh: trimesh.Trimesh, mouths: list[Mouth], depth_frac: float,
                  draft_deg: float, label: str = "", log=print) -> trimesh.Trimesh | None:
-    """Cut a divot at each mouth (already in the pattern's frame, pull +Z). None if the
-    mesh isn't a valid solid to cut."""
+    """Cut a divot at each mouth (already in the pattern's frame, pull +Z); one facing
+    down opens downward. None if the mesh isn't a valid solid to cut."""
     from .split import _from_manifold, _to_manifold
     if not mouths:
         return mesh
@@ -339,7 +381,8 @@ def apply_divots(mesh: trimesh.Trimesh, mouths: list[Mouth], depth_frac: float,
             f"can't cut divots into it")
         return None
     for m in mouths:
-        man = man - divot_solid(m.point, m.radius, depth_frac * 2 * m.radius, draft_deg)
+        man = man - divot_solid(m.point, m.radius, depth_frac * 2 * m.radius, draft_deg,
+                                down=bool(m.out[2] < 0))
     out = _from_manifold(man)
     log(f"  {label + ': ' if label else ''}{len(mouths)} divot(s) cut")
     return out

@@ -194,26 +194,43 @@ def add_plugs(volume: np.ndarray, origin: np.ndarray, pitch: float, z_off: float
         sub |= inside.reshape(sub.shape)
 
 
-def add_hole_discs(mask: RecessMask, mouths, floor_z: float) -> int:
-    """Extend the recess mask over filled holes that open down into a recess (a hole
-    through an overhang): the space below their plugs stays open like the rest of the
-    recess, instead of being filled down to the floor. Returns how many were added."""
-    n = 0
+def hole_discs(mask: RecessMask, mouths, floor_z: float) -> list[np.ndarray | None]:
+    """For each mouth: the disc of mask cells under it if it opens down into a recess
+    (most of the ring around it is recess), else None."""
+    out: list[np.ndarray | None] = [None] * len(mouths or [])
     if not mask.mask.any():
-        return n
+        return out
     ii, jj = np.meshgrid(np.arange(mask.mask.shape[0]), np.arange(mask.mask.shape[1]),
                          indexing="ij")
     cx = mask.origin[0] + ii * mask.pitch
     cy = mask.origin[1] + jj * mask.pitch
-    for q in mouths or []:
+    for k, q in enumerate(mouths or []):
         if q.out[2] > -0.5 or q.point[2] <= floor_z + mask.pitch:
             continue                                # not facing down, or on the floor
         d = np.hypot(cx - q.point[0], cy - q.point[1])
         ring = (d > q.radius + 1.5 * mask.pitch) & (d < q.radius + 4.0 * mask.pitch)
         if ring.any() and mask.mask[ring].mean() >= 0.5:
-            mask.mask |= d <= q.radius + 1.5 * mask.pitch
-            n += 1
-    return n
+            out[k] = d <= q.radius + 1.5 * mask.pitch
+    return out
+
+
+def add_hole_discs(mask: RecessMask, mouths, floor_z: float) -> int:
+    """Extend the recess mask over filled holes that open down into a recess (a hole
+    through an overhang): the space below their plugs stays open like the rest of the
+    recess, instead of being filled down to the floor. Returns how many were added."""
+    discs = [d for d in hole_discs(mask, mouths, floor_z) if d is not None]
+    for d in discs:
+        mask.mask |= d
+    return len(discs)
+
+
+def mouths_into_recess(mesh: trimesh.Trimesh, face_ids, mouths, pitch: float) -> list[bool]:
+    """Which hole mouths open down into the recesses with ceiling faces `face_ids`
+    (as compute_void decides it, at the same voxel pitch)."""
+    if face_ids is None or len(face_ids) == 0 or not mouths:
+        return [False] * len(mouths or [])
+    mask = rasterize_faces_xy(mesh, np.asarray(face_ids, dtype=np.int64), pitch)
+    return [d is not None for d in hole_discs(mask, mouths, float(mesh.bounds[0][2]))]
 
 
 def stepped_parting(volume: np.ndarray, void: np.ndarray, reach: int,

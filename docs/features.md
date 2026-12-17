@@ -317,15 +317,31 @@ it is.
 | Control | What it does |
 |---|---|
 | **Divots** | Leave a divot at each open end. Off: the holes are only filled. |
-| **Divot depth** | Depth as a fraction of the hole's diameter (default 0.25): 0.5 is a half-sphere, less is a shallower dip of the same width. || **Select holes** | Click the inside wall of a round hole to pick it; ctrl+click a picked hole to drop it. Esc or **Done selecting** to finish. |
+| **Divot depth** | Depth as a fraction of the hole's diameter (default 0.25): 0.5 is a half-sphere, less is a shallower dip of the same width. |
+| **Both sides** | Also put a divot at an end that faces *away* from the pull direction, where it comes out in the pattern's underside: the flat base of a one-piece pattern, or the ceiling of a kept recess (see below). Off by default. |
+| **Select holes** | Click the inside wall of a round hole to pick it; ctrl+click a picked hole to drop it. Esc or **Done selecting** to finish. |
 | **Clear all** | Drops every hole. |
 
 Picked holes are drawn in teal, with a ring at each open end: teal where a divot will go,
 grey where it can't. An end gets no divot when it faces more than 60° away from the pull
-direction (for a split pattern, from its own half's pull direction), such as the far end of
-a hole through a one-piece pattern, or a hole in a side wall. Each hole is listed with its
-diameter, whether it goes through or is blind, and how many divots it gets; the log says
-the same when the pattern is generated.
+direction (for a split pattern, from its own half's pull direction), such as a hole in a
+side wall, or the far end of a hole through a one-piece pattern. Each hole is listed with
+its diameter, whether it goes through or is blind, and how many divots it gets, with the
+reason under it for any end that gets none; the log says the same when the pattern is
+generated.
+
+With **Both sides** on, an end facing down gets a divot too, if it's in the pattern's
+underside, where the other mold half's sand meets it:
+
+- **The base of a one-piece pattern:** the far end of a through hole. The divot opens
+  downward, so the cope's sand fills it, and the hole can be drilled from either side. Not
+  when **Cut at floor** is off: the base is then buried in the plinth.
+- **The ceiling of a kept recess** (an [irregular parting line](#irregular-parting-line)):
+  for example a bolt hole through a lug that stands off the plate. The space under the lug
+  stays open, and the divot opens down into it.
+
+Elsewhere a downward end still gets none: the pattern is filled in below it, or, on a split
+half, it faces back into the half as an undercut.
 
 Only round holes can be picked: a click on anything else (a flat face, a groove, a peg)
 says why in the log. Works for holes at any angle, blind or through, in CAD-style and

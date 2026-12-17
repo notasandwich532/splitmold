@@ -232,7 +232,16 @@ SECTIONS: tuple[Section, ...] = (
                   "only filled"),
         F("holes.divot_depth", "Divot depth", float, 0.05, 0.5, 0.05, "x dia",
           "Depth of a divot as a fraction of the hole's diameter. 0.5 = a half-sphere as "
-          "wide as the hole; less is a shallower dip of the same width", show_if=_DIVOTS),    )),
+          "wide as the hole; less is a shallower dip of the same width", show_if=_DIVOTS),
+        F("holes.divots_both_sides", "Both sides", bool,
+          tooltip="Also put a divot at an end that faces away from the pull direction, "
+                  "where it comes out in the pattern's underside: the flat base of a "
+                  "one-piece pattern, or the ceiling of a kept recess (irregular parting "
+                  "line). It opens downward, into the other mold half's sand, so a through "
+                  "hole can be drilled from either side. Ends that the pattern fills in "
+                  "from below, or that face back into a split half, still get none",
+          show_if=_DIVOTS),
+    )),
     Section("paths", "Files", (
         F("paths.work_dir", "Work folder", str, kind="dir",
           tooltip="Intermediate files. Empty = <output>_work next to the output"),

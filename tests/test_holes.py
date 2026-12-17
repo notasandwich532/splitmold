@@ -199,6 +199,80 @@ def test_pipeline_split_puts_a_divot_in_each_half(tmp_path):
         assert half.contains([[0, 0, 5.0]]).tolist() == [False], name
 
 
+def test_divot_side_rules():
+    up = holes.Mouth(np.array([0, 0, 12.0]), np.array([0, 0, 1.0]), 2.5)
+    base = holes.Mouth(np.array([0, 0, 0.0]), np.array([0, 0, -1.0]), 2.5)
+    ceiling = holes.Mouth(np.array([0, 0, 4.0]), np.array([0, 0, -1.0]), 2.5)
+    side = holes.Mouth(np.array([0, 0, 4.0]), np.array([1.0, 0, 0]), 2.5)
+    ds = holes.divot_side
+    assert ds(up, False, 0.0)[1] == "up"
+    assert ds(base, False, 0.0)[1] is None and "Both sides" in ds(base, False, 0.0)[2]
+    assert ds(base, False, 0.0, both_sides=True)[1] == "under"
+    assert ds(base, False, 0.0, both_sides=True, cut_floor=False)[1] is None
+    # above the floor: only into a kept recess (else it's filled in from below)
+    assert ds(ceiling, False, 0.0, both_sides=True)[1] is None
+    assert ds(ceiling, False, 0.0, both_sides=True, into_recess=True)[1] == "under"
+    assert ds(side, False, 0.0, both_sides=True)[1] is None
+    # a split half's end facing back into it is an undercut there
+    assert ds(ceiling, True, -6.0, both_sides=True)[1] is None
+
+
+def test_pipeline_divot_on_both_sides(tmp_path):
+    from splitmold.core.pipeline import Job, Pipeline
+    src, faces = _block_part(tmp_path)
+    job = Job(_pipeline_settings(**{"holes.divot_depth": 0.5, "holes.divots_both_sides": True}),
+              src, tmp_path / "out.stl")
+    job.extras["holes"] = [faces.tolist()]
+    log = []
+    Pipeline(job, log=log.append).run()
+    out = trimesh.load(tmp_path / "out.stl", force="mesh")
+    assert out.is_watertight
+    # a 2.5 mm divot at each end: up from the base, and down from the top; filled between
+    assert out.contains([[0, 0, 0.5], [0, 0, 11.5]]).tolist() == [False, False]
+    assert out.contains([[0, 0, 3.5], [0, 0, 8.5], [5, 0, 0.5]]).tolist() == [True] * 3
+    assert any("hole 1" in line and "2 divot" in line for line in log)
+    # off: the base end is only filled, and the log says why
+    job = Job(_pipeline_settings(**{"holes.divot_depth": 0.5}), src, tmp_path / "out2.stl")
+    job.extras["holes"] = [faces.tolist()]
+    log = []
+    Pipeline(job, log=log.append).run()
+    out = trimesh.load(tmp_path / "out2.stl", force="mesh")
+    assert out.contains([[0, 0, 0.5]]).tolist() == [True]
+    assert any("in the base" in line and "Both sides" in line for line in log)
+
+
+def test_pipeline_divot_in_a_recess_ceiling(tmp_path):
+    """A hole down through an overhang whose underside is a kept recess: with Both
+    sides, a divot opens down from the underside, and the space below stays open."""
+    from splitmold.core.pipeline import Job, Pipeline
+    block = m3d.Manifold.cube((20, 20, 10)).translate((-10, -10, 0))
+    shelf = m3d.Manifold.cube((10.5, 8, 8)).translate((9.5, -4, 2))
+    drill = m3d.Manifold.cylinder(20, 1.5, 1.5, 48).translate((15, 0, -5))
+    m = _solid(block + shelf - drill)
+    src = tmp_path / "shelf.stl"
+    m.export(src)
+    m = trimesh.load(src, force="mesh")
+    under = np.flatnonzero((m.face_normals[:, 2] < -0.99)
+                           & (np.abs(m.triangles_center[:, 2] - 2.0) < 1e-6))
+    c = m.triangles_center
+    faces = np.flatnonzero((np.abs(np.hypot(c[:, 0] - 15, c[:, 1]) - 1.5) < 0.2)
+                           & (np.abs(m.face_normals[:, 2]) < 0.1))
+    s = _pipeline_settings(**{"holes.divot_depth": 0.5, "holes.divots_both_sides": True,
+                              "recess.enabled": True, "voxel.voxel_size": 0.2,
+                              "tiling.tile_size": 40.0})
+    job = Job(s, src, tmp_path / "out.stl")
+    job.extras["holes"] = [faces.tolist()]
+    job.extras["recess_faces"] = under.tolist()
+    log = []
+    Pipeline(job, log=log.append).run()
+    out = trimesh.load(tmp_path / "out.stl", force="mesh")
+    assert out.is_watertight
+    # divots 1.5 mm deep at the top (z 10) and in the underside (z 2)
+    assert out.contains([[15, 0, 2.5], [15, 0, 9.5], [15, 0, 1.0]]).tolist() == [False] * 3
+    assert out.contains([[15, 0, 6.0], [15, 2.8, 2.5]]).tolist() == [True, True]
+    assert any("hole 1" in line and "2 divot" in line for line in log)
+
+
 def test_divots_off_only_fills(tmp_path):
     from splitmold.core.pipeline import Job, Pipeline
     src, faces = _block_part(tmp_path)

@@ -29,8 +29,10 @@ class HolesTool(Tool):
             self.header = h
             dpg.add_text("Holes too small to cast are filled in. Each open end that faces "
                          "the pull direction gets a rounded divot instead, to start a "
-                         "drill in the casting.", wrap=360, color=theme.TEXT_DIM)
-            self.app.binder.build_fields(body, ["holes.divots", "holes.divot_depth"])
+                         "drill in the casting. Both sides also puts one at ends in the "
+                         "pattern's underside.", wrap=360, color=theme.TEXT_DIM)
+            self.app.binder.build_fields(body, ["holes.divots", "holes.divot_depth",
+                                                "holes.divots_both_sides"])
             with dpg.group(horizontal=True):
                 self.btn = dpg.add_button(label="Select holes", width=170,
                                           callback=lambda: self.app.set_active_tool(
@@ -44,29 +46,65 @@ class HolesTool(Tool):
         return self.app.project.holes
 
     # ------------------------------------------------------------------ geometry
+    def _recess_faces(self):
+        s = self.app.settings
+        if s["split.enabled"] or not s["recess.enabled"]:
+            return None
+        faces = self.app.project.recess_faces()
+        return faces if len(faces) else None
+
     def _frame_key(self):
         app = self.app
-        return getattr(app, "_om_key", None), bool(app.settings["split.enabled"])
+        s = app.settings
+        faces = self._recess_faces()
+        return (getattr(app, "_om_key", None), bool(s["split.enabled"]),
+                bool(s["holes.divots_both_sides"]), bool(s["voxel.cut_at_floor"]),
+                float(s["voxel.voxel_size"]), None if faces is None else faces.tobytes())
+
+    def _recess_mask(self):
+        """The kept recesses' XY mask (as the pipeline makes it), or None."""
+        faces = self._recess_faces()
+        if faces is None:
+            return None
+        key = (getattr(self.app, "_om_key", None), faces.tobytes(),
+               float(self.app.settings["voxel.voxel_size"]))
+        if getattr(self, "_mask_key", None) != key:
+            from ...core.recess import rasterize_faces_xy
+            om = self.app.oriented_mesh()
+            faces = faces[faces < len(om.faces)]
+            self._mask = rasterize_faces_xy(om, faces, self.app.settings["voxel.voxel_size"])
+            self._mask_key = key
+        return self._mask
 
     def info(self, spec: HoleSpec):
-        """(hole, [(mouth, gets_divot)]) in the oriented frame, or an error string."""
+        """(hole, [(mouth, gets_divot, why not)]) in the oriented frame, or an error
+        string."""
         app = self.app
         om = app.oriented_mesh()
         if om is None:
             return "no mesh"
         key = (self._frame_key(), tuple(spec.faces[:4]), len(spec.faces))
         if key not in self._info:
-            from ...core.holes import MAX_TILT_DEG, hole_ends
+            from ...core.holes import divot_side, hole_ends
             try:
                 hole, _, mouths = hole_ends(om, spec.faces)
             except Exception as e:                       # noqa: BLE001 (shown to the user)
                 self._info[key] = str(e)
             else:
-                split = app.settings["split.enabled"]
+                s = app.settings
+                floor_z = float(om.bounds[0][2])
+                into = [False] * len(mouths)
+                mask = self._recess_mask()
+                if mask is not None:
+                    from ...core.recess import hole_discs
+                    into = [d is not None for d in hole_discs(mask, mouths, floor_z)]
                 rows = []
-                for q in mouths:
-                    up = (0.0, 0.0, -1.0) if split and q.point[2] < 0 else (0.0, 0.0, 1.0)
-                    rows.append((q, q.tilt(up) <= MAX_TILT_DEG))
+                for q, rec in zip(mouths, into):
+                    _, side, why = divot_side(q, bool(s["split.enabled"]), floor_z,
+                                              bool(s["holes.divots_both_sides"]),
+                                              bool(s["voxel.cut_at_floor"]), rec,
+                                              tol=max(s["voxel.voxel_size"], 0.05))
+                    rows.append((q, side is not None, why))
                 self._info[key] = (hole, rows)
         return self._info[key]
 
@@ -130,7 +168,7 @@ class HolesTool(Tool):
 
     # ------------------------------------------------------------------ display
     def _describe(self, rows) -> str:
-        n_div = sum(1 for _, ok in rows if ok) if self.app.settings["holes.divots"] else 0
+        n_div = sum(1 for _, ok, _ in rows if ok) if self.app.settings["holes.divots"] else 0
         kind = {2: "through", 1: "blind"}.get(len(rows), "closed")
         return f"{kind}, filled" + (f", {n_div} divot{'s' if n_div != 1 else ''}"
                                     if n_div else ", no divot")
@@ -159,6 +197,10 @@ class HolesTool(Tool):
                                    callback=lambda s, a, u: self._delete(u))
                 if not ok:
                     dpg.add_text(f"   {info}", color=theme.ERR, wrap=360)
+                elif self.app.settings["holes.divots"]:
+                    for _, gets, why in info[1]:
+                        if not gets:
+                            dpg.add_text(f"   one end {why}", color=theme.TEXT_DIM, wrap=360)
 
     def face_flags(self, flags: np.ndarray) -> None:
         n = len(flags)
@@ -179,7 +221,7 @@ class HolesTool(Tool):
                 info = self.info(spec)
                 if not isinstance(info, tuple):
                     continue
-                for q, ok in info[1]:
+                for q, ok, _ in info[1]:
                     a = np.cross(q.out, [1.0, 0, 0] if abs(q.out[0]) < 0.9 else [0, 1.0, 0])
                     a /= np.linalg.norm(a)
                     b = np.cross(q.out, a)
@@ -205,7 +247,8 @@ class HolesTool(Tool):
         self.rebuild_list()
 
     def on_settings_changed(self, key):
-        if key.startswith("holes.") or key in ("split.enabled", "*"):
+        if key.startswith(("holes.", "recess.")) or key in (
+                "split.enabled", "voxel.cut_at_floor", "voxel.voxel_size", "*"):
             self.refresh()
 
     def contribute_job(self, job):

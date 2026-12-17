@@ -322,7 +322,7 @@ class Pipeline:
     def _prepare_holes(self, mesh: trimesh.Trimesh) -> list[trimesh.Trimesh]:
         """Plugs for the selected holes (in the oriented frame), and the divots to cut
         later: self.divots = [(half, Mouth)], half "" for a one-piece pattern."""
-        from .holes import MAX_TILT_DEG, hole_ends
+        from .holes import divot_side, hole_ends
         s = self.s
         self.divots = []
         self.hole_mouths = []               # every open end, divot or not
@@ -332,7 +332,7 @@ class Pipeline:
         self.log(f"\n== HOLES ==")
         split = s["split.enabled"]
         seal = 0.5 * s["voxel.voxel_size"]
-        plugs = []
+        plugs, found = [], []
         for i, faces in enumerate(groups, 1):
             faces = np.asarray(faces, dtype=np.int64)
             faces = faces[(faces >= 0) & (faces < len(mesh.faces))]
@@ -343,16 +343,27 @@ class Pipeline:
                 continue
             plugs.append(plug)
             self.hole_mouths.extend(mouths)
+            found.append((i, hole, mouths))
+        # ends that open down into a kept recess (with Both sides, they can get a divot)
+        recess = self._recess_faces()
+        into = [False] * len(self.hole_mouths)
+        if not split and recess is not None:
+            from .recess import mouths_into_recess
+            rf = np.asarray(recess, dtype=np.int64)
+            into = mouths_into_recess(mesh, rf[rf < len(mesh.faces)], self.hole_mouths,
+                                      s["voxel.voxel_size"])
+        into = {id(q): v for q, v in zip(self.hole_mouths, into)}
+        floor_z = float(mesh.bounds[0][2])
+        for i, hole, mouths in found:
             kind = {2: "through", 1: "blind"}.get(len(mouths), "closed")
             notes = []
             for q in mouths:
-                half = ("top" if q.point[2] >= 0 else "bottom") if split else ""
-                up = (0.0, 0.0, -1.0) if half == "bottom" else (0.0, 0.0, 1.0)
-                tilt = q.tilt(up)
-                if tilt > MAX_TILT_DEG:
+                half, side, why = divot_side(q, split, floor_z, s["holes.divots_both_sides"],
+                                             s["voxel.cut_at_floor"], into[id(q)],
+                                             tol=max(s["voxel.voxel_size"], 0.05))
+                if side is None:
                     notes.append(f"the end at ({q.point[0]:.1f}, {q.point[1]:.1f}, "
-                                 f"{q.point[2]:.1f}) faces {tilt:.0f} deg from the pull "
-                                 f"direction - filled, no divot")
+                                 f"{q.point[2]:.1f}) {why}")
                 elif s["holes.divots"]:
                     self.divots.append((half, q))
             n_div = sum(1 for _, q in self.divots if any(q is m for m in mouths))

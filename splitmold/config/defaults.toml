@@ -90,6 +90,7 @@ halves      = "both"     # split patterns: "both" | "top" | "bottom"
 [holes]                  # holes to divots (the holes are picked in the app)
 divots      = true       # a rounded divot at each open end that faces the pull direction
 divot_depth = 0.25       # divot depth as a fraction of the hole's diameter (0.5 = half-sphere)
+divots_both_sides = false  # also a divot at ends in the underside (one-piece base, recess ceilings)
 [paths]
 work_dir           = ""     # empty = <output stem>_work next to the output
 rebuild_python     = ""     # empty = same Python as the app
