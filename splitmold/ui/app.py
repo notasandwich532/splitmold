@@ -110,11 +110,11 @@ class App:
         from .tools.view import ViewTool
         from .tools.orient import OrientTool
         from .tools.recess import RecessTool
-        from .tools.pins import PinsTool
+        from .tools.pins import PinsTool, ScrewsTool
         from .tools.holes import HolesTool
         from .tools.detail import DetailTool
         self.tools = [ViewTool(self), OrientTool(self), RecessTool(self), PinsTool(self),
-                      HolesTool(self), DetailTool(self)]
+                      ScrewsTool(self), HolesTool(self), DetailTool(self)]
 
         # The frame is a fixed layout: only the inner panels (tabs, log) scroll. The outer
         # containers ignore the mouse wheel, so zooming the viewport can't nudge the UI.
@@ -158,8 +158,9 @@ class App:
                 dpg.add_text("", tag="status_hint", color=theme.TEXT_DIM)
 
         self.viewport = Viewport("vp_area")
-        # pins can be dragged whenever they're shown, not only with Edit pins
-        self.viewport.grabbers = [t for t in self.tools if isinstance(t, PinsTool)]
+        # pins and screw holes can be dragged whenever they're shown, not only with Edit
+        self.viewport.grabbers = [t for t in self.tools
+                                  if isinstance(t, (PinsTool, ScrewsTool))]
         self._build_view_overlay()
         dpg.set_primary_window("main", True)
         with dpg.handler_registry():
@@ -238,7 +239,7 @@ class App:
                     with dpg.tab(label="  Settings  ", tag="tab_settings"):
                         build_settings_tab(dpg.last_container(), self.binder,
                                            exclude_sections=("recess", "split", "pins",
-                                                             "holes"))
+                                                             "screws", "holes"))
                         with dpg.group(horizontal=True):
                             dpg.add_button(label="Reset all", callback=self.binder.reset_all)
                             dpg.add_button(label="Save as my defaults",
@@ -394,7 +395,8 @@ class App:
         self._update_mass()
         dpg.set_value("status_hint", self._status_hint())
 
-    GRAB_HINT = "Left-drag: move the pin  |  Edit pins to add or delete pins"
+    GRAB_HINT = ("Left-drag: move it  |  Edit pins / Edit screw holes to add or delete "
+                 "pins and screw holes")
 
     def _status_hint(self) -> str:
         if self.active_tool:
@@ -503,10 +505,11 @@ class App:
         self._sync_size()
         self.update_status()
         for name in ("plane","plane_edge", "outline", "pins_ok", "pins_bad",
+                     "screws_ok", "screws_bad",
                      "detail_grid", "detail_sel", "detail_sel_edge"):
             if name in r.overlays:
                 r.overlays[name].visible = show_input
-        for name in ("pins_body_ok", "pins_body_bad"):
+        for name in ("pins_body_ok", "pins_body_bad", "screws_body_ok", "screws_body_bad"):
             if name in r.layers:
                 r.layers[name].visible = show_input
         b = self.oriented_bounds() if show_input else self._results_bounds()
@@ -725,7 +728,7 @@ class App:
             return
         if p.plane_point is not None:
             p.plane_point = [float(v) * r for v in p.plane_point]
-        for pin in p.pins:
+        for pin in p.pins + p.screws:
             pin.x, pin.y = pin.x * r, pin.y * r
         self.mesh = self._scaled(self.mesh_raw, p.mm_scale())
         r_ = self.viewport.renderer
@@ -933,13 +936,14 @@ class App:
                         no_collapse=True, no_resize=True, width=w, pos=(max((vw - w) // 2, 0),
                                                                         max(vh // 3, 0)),
                         on_close=close):
-            dpg.add_text("Problems with the locating pins:", color=theme.ERR)
+            dpg.add_text("Problems with the locating pins or screw holes:", color=theme.ERR)
             dpg.add_spacer(height=4)
             for p in problems:
                 dpg.add_text("- " + p, wrap=w - 30)
             dpg.add_spacer(height=6)
-            dpg.add_text("Move the pin(s) to a thicker spot (Pins panel), make the holes "
-                         "shallower, or generate anyway.", color=theme.TEXT_DIM, wrap=w - 30)
+            dpg.add_text("Move them to a thicker spot (Locating pins / Screw holes panels), "
+                         "make the holes shallower, or generate anyway.",
+                         color=theme.TEXT_DIM, wrap=w - 30)
             dpg.add_spacer(height=6)
             with dpg.group(horizontal=True):
                 dpg.add_button(label="Cancel", width=120, callback=lambda *_: close())

@@ -54,6 +54,7 @@ _FLANGE = (("split.match_outline", True),)
 _RECESS = (("recess.enabled", True),)
 _PINS = (("pins.enabled", True),)
 _DIVOTS = (("holes.divots", True),)
+_SCREWS = (("screws.enabled", True),)
 
 SECTIONS: tuple[Section, ...] = (
     Section("mesh", "Mesh", (
@@ -202,6 +203,27 @@ SECTIONS: tuple[Section, ...] = (
         F("pins.chamfer", "Chamfer", float, 0.0, 5.0, 0.1, "mm", show_if=_PINS),
         F("pins.edge_margin", "Edge margin", float, 0.0, 50.0, 0.5, "mm",
           "Minimum material between a hole and the parting outline", show_if=_PINS),
+    )),
+    Section("screws", "Screw holes", (
+        F("screws.enabled", "Enabled", bool,
+          tooltip="Pilot holes in the face the pattern is drawn from (the base of a one-piece "
+                  "pattern, the parting face of a split half): drive a screw in to rap the "
+                  "pattern loose and lift it out of the sand"),
+        F("screws.count", "Auto count", int, 1, 12, 1,
+          tooltip="How many holes Auto place puts down. One goes as near the centre of mass "
+                  "as it can, so the pattern lifts level; more are spread apart",
+          show_if=_SCREWS),
+        F("screws.diameter", "Hole diameter", float, 0.5, 30.0, 0.1, "mm",
+          "The hole's own diameter, separate from the pins'. A pilot hole: the screw cuts "
+          "its thread into the pattern", show_if=_SCREWS),
+        F("screws.depth", "Hole depth", float, 0.5, 100.0, 0.5, "mm", show_if=_SCREWS),
+        F("screws.chamfer", "Chamfer", float, 0.0, 5.0, 0.1, "mm",
+          "Countersink at the mouth, to start the screw", show_if=_SCREWS),
+        F("screws.edge_margin", "Edge margin", float, 0.0, 50.0, 0.5, "mm",
+          "Minimum material between a hole and the edge of the face", show_if=_SCREWS),
+        F("screws.halves", "Halves", str, choices=("both", "top", "bottom"),
+          tooltip="Split patterns: which halves get the holes. Each half is drawn from its "
+                  "own flask half, so usually both", show_if=_SCREWS + (("split.enabled", True),)),
     )),
     Section("holes", "Holes to divots", (
         F("holes.divots", "Divots", bool,

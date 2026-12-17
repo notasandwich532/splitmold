@@ -35,6 +35,7 @@ splitmold-cli run settings.toml --scale 1.013       # with 1.3% shrinkage allowa
 | `--plane px,py,pz,nx,ny,nz` | The parting plane (or, for a one-piece pattern, the base): a point on it, and its normal, which is the pull direction of the top half. In the mesh's own coordinates, after `--scale`. Without it, the mesh is used as it is, with the plane at z = 0 and the pull along +Z. |
 | `--scale F` | Resize the mesh by this factor first: `1000` for a mesh in metres, `25.4` for inches, `1.5` for 150%. |
 | `--pins "x,y;x,y;..."` | Pin positions on the parting plane, in mm in the plane's frame. Without it, pins are auto-placed. |
+| `--screws "x,y;x,y;..."` or `--screws auto` | Turns on screw holes (`screws.enabled = true`) at these positions, or auto-placed. The positions are on the parting plane of a split pattern, or on the base of a one-piece one, in mm in the plane's frame. |
 | `--auto-recess` | Irregular parting line: keep every underside recess that auto-detect finds open. |
 | `--region x0,x1,y0,y1` | Detail preview: process only the tiles covering this rectangle (mm, in the plane's frame). |
 | `--resume` | Reuse the tiles already processed in the work folder, to finish an interrupted run. |

@@ -79,6 +79,9 @@ class Project:
     plane_normal: list[float] | None = None
     recesses: list[RecessGroup] = field(default_factory=list)
     pins: list[PinSpec] = field(default_factory=list)
+    # screw holes to lift the pattern out: like pins, on the parting plane of a split
+    # pattern, on the base (the part's lowest z, as oriented) of a one-piece one
+    screws: list[PinSpec] = field(default_factory=list)
     holes: list[HoleSpec] = field(default_factory=list)   # holes to divots
     mesh_face_count: int = 0          # sanity check for recess and hole face ids
     settings: dict = field(default_factory=dict)   # overrides vs. defaults+user
@@ -130,6 +133,7 @@ class Project:
                 d[k] = os.path.normpath(os.path.join(path.parent.absolute(), d[k]))
         d["recesses"] = [RecessGroup(**g) for g in d.get("recesses", [])]
         d["pins"] = [PinSpec(**p) for p in d.get("pins", [])]
+        d["screws"] = [PinSpec(**p) for p in d.get("screws", [])]
         d["holes"] = [HoleSpec(**h) for h in d.get("holes", [])]
         return cls(**d)
 

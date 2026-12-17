@@ -67,6 +67,11 @@ def cmd_run(a: argparse.Namespace) -> int:
     if a.pins:
         job.extras["pins"] = [tuple(float(c) for c in p.split(","))
                               for p in a.pins.split(";") if p.strip()]
+    if a.screws:
+        s["screws.enabled"] = True
+        if a.screws.strip().lower() != "auto":
+            job.extras["screws"] = [tuple(float(c) for c in p.split(","))
+                                    for p in a.screws.split(";") if p.strip()]
     if a.auto_recess:
         import numpy as np
         import trimesh
@@ -114,6 +119,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--region", help="detail preview: only the tile cells covering "
                                     "'x0,x1,y0,y1' (mm, in the oriented frame)")
     r.add_argument("--pins", help="pin positions 'x,y;x,y;...' (split patterns)")
+    r.add_argument("--screws", help="screw holes to lift the pattern out: positions "
+                                    "'x,y;x,y;...', or 'auto' to place them")
     sub.add_parser("defaults", help="print default settings")
     g = sub.add_parser("gui", help="start the GUI (default)")
     g.add_argument("path", nargs="?", help="mesh or .splitmold project to open")

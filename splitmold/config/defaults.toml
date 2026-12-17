@@ -78,6 +78,15 @@ clearance   = 0.2
 chamfer     = 0.5
 edge_margin = 3.0
 
+[screws]                 # screw holes to lift the pattern out (one-piece and split)
+enabled     = false
+count       = 1          # auto-placed: one near the centre of mass, more spread apart
+diameter    = 3.0        # mm, the hole itself (a pilot hole for the screw)
+depth       = 8.0        # mm into the pattern (each half)
+chamfer     = 0.5
+edge_margin = 3.0
+halves      = "both"     # split patterns: "both" | "top" | "bottom"
+
 [holes]                  # holes to divots (the holes are picked in the app)
 divots      = true       # a rounded divot at each open end that faces the pull direction
 divot_depth = 0.25       # divot depth as a fraction of the hole's diameter (0.5 = half-sphere)

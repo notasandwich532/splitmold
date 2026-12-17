@@ -189,6 +189,7 @@ class Pipeline:
             part = Part("", body, work, job.output_path, float(mesh.bounds[0][2]),
                         s["voxel.cut_at_floor"], cells=region)
             part.recess_void = self._make_recess_void(mesh, work, plugs)
+            self._auto_screws(mesh)
             self._phase(0.0, 1.0, SINGLE_STAGES)
             self._tile(part, required=True)
             self._draft([part], "all")
@@ -265,6 +266,7 @@ class Pipeline:
             if len(pts) < s["pins.count"]:
                 self.log(f"WARNING: only room for {len(pts)} of {s['pins.count']} pins "
                          f"with {s['pins.edge_margin']}mm edge margin")
+        self._auto_screws(mesh)
 
         self._phase(0.40, 0.65, SPLIT_B_STAGES)
         self._draft(parts, "B", ridges)
@@ -379,6 +381,78 @@ class Pipeline:
             return False
         out.export(path)
         return True
+
+    # -- screw holes ---------------------------------------------------------
+    def _auto_screws(self, mesh: trimesh.Trimesh) -> None:
+        """Place the screw holes if none were given (whole-part runs only)."""
+        s = self.s
+        if not s["screws.enabled"] or self.job.extras.get("screws") or \
+                self.region() is not None:
+            return
+        from .features.placement import auto_place_screws, screw_footprint
+        from .features.screws import ScrewHole, screw_halves, thin_warning
+        feat = ScrewHole.from_settings(s.section("screws"))
+        split = s["split.enabled"]
+        foot, z0 = screw_footprint(mesh, split, self._recess_faces())
+        keep_out = []
+        if split and s["pins.enabled"]:
+            from .features import make_feature
+            pr = make_feature(s.section("pins")).footprint_radius
+            keep_out = [(x, y, pr + feat.footprint_radius + 1.0)
+                        for x, y in self.job.extras.get("pins") or []]
+        pts, thickest = [], np.inf
+        if foot is not None:
+            pts, thickest = auto_place_screws(
+                mesh, foot, s["screws.count"], s["screws.edge_margin"] + feat.footprint_radius,
+                feat.radius, feat.depth, screw_halves(s), z0, keep_out,
+                target=mesh.center_mass[:2] if mesh.is_watertight else None)
+        self.job.extras["screws"] = pts
+        self.log(f"  auto-placed {len(pts)} screw hole(s): "
+                 + ", ".join(f"({x:.1f}, {y:.1f})" for x, y in pts))
+        if len(pts) < s["screws.count"]:
+            self.log(f"WARNING: only room for {len(pts)} of {s['screws.count']} screw holes "
+                     f"with {s['screws.edge_margin']}mm edge margin")
+        warn = thin_warning(thickest, feat.depth) if pts else None
+        if warn:
+            self.log(warn)
+
+    def _recess_faces(self):
+        """The irregular parting line's recess ceiling faces, or None."""
+        faces = self.job.extras.get("recess_faces")
+        if not self.s["recess.enabled"] or faces is None or len(faces) == 0:
+            return None
+        return faces
+
+    def _in_region(self, pts) -> list[tuple[float, float]]:
+        """The points inside a detail preview's cells (all of them for a whole run)."""
+        pts = [tuple(xy) for xy in pts or []]
+        region = self.region()
+        if region is None:
+            return pts
+        ts = self.s["tiling.tile_size"]
+        return [(x, y) for x, y in pts
+                if region[0] * ts <= x <= (region[1] + 1) * ts
+                and region[2] * ts <= y <= (region[3] + 1) * ts]
+
+    def _apply_screws(self, m: trimesh.Trimesh, half: str) -> trimesh.Trimesh:
+        """Cut the screw holes into a finished pattern (half "") or split half."""
+        s = self.s
+        if not s["screws.enabled"]:
+            return m
+        from .features import apply_features
+        from .features.screws import ScrewHole, screw_halves
+        if half and half not in screw_halves(s):
+            return m
+        pts = self._in_region(self.job.extras.get("screws"))
+        if not pts:
+            if self.region() is None:
+                self.log("  no screw hole positions set - exported without screw holes")
+            return m
+        # a one-piece pattern is drawn from its base: its lowest face, cut flat or a plinth
+        z0 = float(m.bounds[0][2]) if not half else 0.0
+        return apply_features(m, ScrewHole.from_settings(s.section("screws")), pts,
+                              half or "top", log=self.log, z0=z0, item="screw hole",
+                              where=f"{half} half" if half else "pattern")
 
     # -- recesses ----------------------------------------------------------
     def _make_recess_void(self, mesh: trimesh.Trimesh, work: Path,
@@ -628,6 +702,9 @@ class Pipeline:
             m.export(p.out_path)
             self.log(f"  base trimmed flat at z={p.floor_z:.3f} (was {sag:.2f}mm below); "
                      f"{len(m.faces):,} faces, watertight={m.is_watertight}")
+        if s["screws.enabled"]:
+            m = self._apply_screws(trimesh.load(p.out_path, force="mesh"), "")
+            m.export(p.out_path)
         self._crop_to_cells(p)
 
     def _finish_half(self, p: Part) -> None:
@@ -636,18 +713,13 @@ class Pipeline:
         s = self.s
         m = trimesh.load(p.out_path, force="mesh")
         m = trim_below_z0(m, log=self.log)
-        pins = self.job.extras.get("pins") or []
-        region = self.region()
-        if region is not None:          # detail preview: only pins inside its cells
-            ts = s["tiling.tile_size"]
-            pins = [(x, y) for x, y in pins
-                    if region[0] * ts <= x <= (region[1] + 1) * ts
-                    and region[2] * ts <= y <= (region[3] + 1) * ts]
+        pins = self._in_region(self.job.extras.get("pins"))   # detail preview: its cells only
         if s["pins.enabled"] and pins:
             from .features import apply_features, make_feature
             feature = make_feature(s.section("pins"))
-            m = apply_features(m, feature, [tuple(xy) for xy in pins], p.name, log=self.log)
-        elif s["pins.enabled"] and region is None:
+            m = apply_features(m, feature, pins, p.name, log=self.log)
+        elif s["pins.enabled"] and self.region() is None:
             self.log("  no pin positions set - halves exported without pins")
+        m = self._apply_screws(m, p.name)
         m.export(p.out_path)
         self.log(f"  {p.name} half: {len(m.faces):,} faces, watertight={m.is_watertight}")

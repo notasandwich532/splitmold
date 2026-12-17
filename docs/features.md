@@ -14,6 +14,7 @@ Every setting also has a tooltip in the app: hover over its name.
 - [Overhang heatmap](#overhang-heatmap)
 - [Orientation and the parting plane](#orientation-and-the-parting-plane)
 - [Locating pins](#locating-pins)
+- [Screw holes](#screw-holes)
 - [Irregular parting line](#irregular-parting-line)
 - [Holes to divots](#holes-to-divots)
 - [Detail preview](#detail-preview)
@@ -71,7 +72,7 @@ For a split pattern, steps 3 to 7 run once per half.
 
 | Part | What it's for |
 |---|---|
-| **Left panel, Prepare tab** | Everything that's specific to this part: pattern type, size, orientation, parting plane, pins, recesses, holes to divots. |
+| **Left panel, Prepare tab** | Everything that's specific to this part: pattern type, size, orientation, parting plane, pins, screw holes, recesses, holes to divots. |
 | **Left panel, Settings tab** | Every pipeline setting. See [Settings](#settings). |
 | **Output and run buttons** | Where the pattern is saved, the progress bar, and **Preview**, **Generate pattern** and **Cancel**. |
 | **Viewport** | The part, the parting plane, pins and the result. Preset views (Iso, Top, Front, Right), Fit, and Perspective/Orthographic along the top. |
@@ -218,6 +219,45 @@ The pins and holes are drawn on the parting plane at their real size. A pin turn
 the list under the buttons says why, when it's closer to the edge than the edge margin, or when a
 half is too thin there and the hole would break through. **Generate** then asks you to confirm
 before going ahead.
+
+---
+
+## Screw holes
+
+For lifting the pattern out of the sand. Each one is a blind **pilot hole** in the face the
+pattern is drawn from: drive a screw (or a draw spike) into it, rap the pattern loose and lift
+it out by the screw. They work on both pattern types:
+
+- **One-piece:** the holes go up into the pattern's flat base.
+- **Split:** the holes go into the parting face of each half (or only one, see **Halves**), at
+  the same positions on both, like the pins.
+
+They're sized separately from the locating pins, and placed and edited the same way.
+
+| Control | What it does |
+|---|---|
+| **Enabled** | Whether screw holes are cut at all. Off by default. |
+| **Auto count** | How many holes **Auto place** puts down. |
+| **Hole diameter** | The hole's own diameter (3 mm by default). No clearance is added: the screw cuts its thread into the pattern. |
+| **Hole depth** | How deep the hole goes into the pattern (into each half, for a split pattern). |
+| **Chamfer** | A small countersink at the mouth, to start the screw. |
+| **Edge margin** | The least material allowed between a hole and the edge of the face. |
+| **Halves** | Split patterns only: both halves, or only the top or bottom one. Each half is drawn from its own half of the flask, so usually both. |
+| **Auto place** | One hole goes as near the part's centre of mass as it can, so the pattern lifts level; more are spread as far apart as possible. They keep clear of the edge and of the locating pins, and only go where the pattern is thick enough for the hole. |
+| **Edit screw holes** | Click the base (or the parting plane) to add a hole, drag one to move it, ctrl+click to delete. Esc or **Done** to finish. |
+| *Dragging* | Like pins, a hole can be dragged at any time. |
+| **Clear** | Removes all screw holes. |
+
+If no holes are placed, they're auto-placed when the pattern is generated. If nowhere clear of
+the edges is thick enough, they go in the thickest spot, and the log says how deep a hole would
+fit there.
+
+The holes are drawn in blue at their real size. One turns **red** when it's too close to the
+edge, when the pattern is too thin there and the hole would break through, or when it overlaps
+a locating pin. **Generate** then asks you to confirm before going ahead.
+
+On a one-piece pattern with an [irregular parting line](#irregular-parting-line), the recesses
+are open underneath, so they don't count as part of the base: the holes keep clear of them.
 
 ---
 
@@ -428,7 +468,7 @@ If a run runs out of memory, lower **Parallel workers** or **Tile size**.
 ### Projects
 
 A project (`.splitmold`) saves the mesh's path, its units and scale, the orientation and
-parting plane, the recesses, the pins, the holes to fill, and every setting you've changed. It doesn't contain the
+parting plane, the recesses, the pins, the screw holes, the holes to fill, and every setting you've changed. It doesn't contain the
 mesh itself, so keep the mesh where it is.
 
 When a project is saved in a new folder, the output moves next to it. Projects from the app's
